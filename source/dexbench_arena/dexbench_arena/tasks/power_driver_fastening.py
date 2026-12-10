@@ -3,6 +3,7 @@
 """DB-M3 Arena task: two right-side task bolts and four seated inactive CAD bolts, native contact torque and a physical trigger."""
 
 from dataclasses import MISSING, asdict
+from functools import partial
 
 from isaaclab.managers import (
     EventTermCfg, ObservationGroupCfg, ObservationTermCfg, TerminationTermCfg,
@@ -13,10 +14,11 @@ from isaaclab_arena.metrics.success_rate import SuccessRateMetric
 from isaaclab_arena.tasks.task_base import TaskBase
 
 from dexbench_arena.layouts.db_m3_layout import (
-    BOLT_NAMES, SEATED_HEADS, TOOL_NAME,
+    BOLT_NAMES, SEATED_HEADS, TOOL_COLLISION_BOUNDS, TOOL_NAME, TOOL_TIP_LOCAL,
 )
 from dexbench_arena.tasks.power_driver_model import FasteningCfg
 from dexbench_arena.tasks.power_driver_torque import ContactTorqueFastening
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M, object_bottom_lifted_from_rest
 from dexbench_arena.tasks.task_termination import task_termination_cfg
 
 EVENT_NAME = "power_driver_fastening"
@@ -28,6 +30,14 @@ def fastening_state(env):
 
 def all_bolts_seated(env):
     return env.event_manager.get_term_cfg(EVENT_NAME).func.success
+
+
+def active_bolt_turned(env, min_turns: float):
+    return env.event_manager.get_term_cfg(EVENT_NAME).func.any_active_bolt_turned(min_turns)
+
+
+def active_bolt_seated(env):
+    return env.event_manager.get_term_cfg(EVENT_NAME).func.active_bolts_seated.any(dim=1)
 
 
 def bolt_turns(env):
@@ -94,6 +104,9 @@ class DexBenchPowerDriverFasteningTask(TaskBase):
         self.robot_joint_pos_overrides = robot_joint_pos_overrides
         self.trigger_body_expr = trigger_body_expr
         self.object_name = TOOL_NAME
+        lo, hi = TOOL_COLLISION_BOUNDS
+        tip_y = TOOL_TIP_LOCAL[1] - bit_extension_m
+        self.tool_collision_bounds = ((lo[0], min(lo[1], tip_y), lo[2]), hi)
         self.fastening_mode = fastening_mode
         self.active_bolt_indices = fastening_cfg.active_bolt_indices
         self.contact_history_length = control_substeps
@@ -127,7 +140,19 @@ class DexBenchPowerDriverFasteningTask(TaskBase):
         return FasteningObservationsCfg()
 
     def get_termination_cfg(self):
-        return task_termination_cfg(self.episode_length_s, FasteningTerminationsCfg())
+        terms = FasteningTerminationsCfg()
+        return task_termination_cfg(
+            self.episode_length_s, terms,
+            partial_credit=[
+                partial(object_bottom_lifted_from_rest, object_name=TOOL_NAME,
+                        collision_bounds=self.tool_collision_bounds, min_height_gain_m=GRASP_HEIGHT_GAIN_M),
+                partial(active_bolt_turned, min_turns=1.0),
+                active_bolt_seated,
+                terms.success,
+            ],
+            partial_credit_name="power_driver_fastening",
+            partial_credit_description="Lift the driver, turn an active bolt once, seat one, then seat all active bolts.",
+        )
 
     def get_metrics(self):
         return [SuccessRateMetric()]

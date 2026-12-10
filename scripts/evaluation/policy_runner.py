@@ -5,12 +5,7 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "imitation_learning"))
-
-from _dexbench_arena_script import run_upstream_evaluation_script  # noqa: E402
+from dexbench_arena.script_launcher import run_upstream_evaluation_script
 
 
 if __name__ == "__main__":

@@ -832,10 +832,17 @@ class DexBenchLogisticsCenterE2Environment(
         return super().task_object_usd_path(task_object)
 
     def build(self, cfg: DexBenchLogisticsCenterE2EnvironmentCfg):
+        """The base build; the bench station's task (pack_invoice) also records its paper sheets, in a group of
+        their own, wherever the scene's states are recorded (``deformables.paper_stack_recorder``)."""
+        from dexbench_arena.deformables.paper_stack_recorder import with_paper_sheet_recording
         from dexbench_arena.variations.pack_invoice_station_variation import PaperPileListener
 
-        self._paper_pile_listener = PaperPileListener() if cfg.task in self.bench_station_tasks else None
-        return with_delivery_render_settings(super().build(cfg), cfg.delivery_render_settings)
+        bench_station = cfg.task in self.bench_station_tasks
+        self._paper_pile_listener = PaperPileListener() if bench_station else None
+        environment = with_delivery_render_settings(super().build(cfg), cfg.delivery_render_settings)
+        if bench_station:
+            environment.env_cfg_callback = with_paper_sheet_recording(environment.env_cfg_callback)
+        return environment
 
     def build_scene(self, cfg: DexBenchLogisticsCenterE2EnvironmentCfg) -> Scene:
         return build_logistics_center_e2_scene(

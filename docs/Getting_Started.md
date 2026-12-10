@@ -49,10 +49,14 @@ ignores:
 ./scripts/download_assets.sh
 ```
 
-The script then checks every file against the snapshot's receipt
-(`assets/asset-upload-manifest.json`): the receipt must name the assets that the lock
-pins, and each file must have the size and SHA-256 that the receipt records. A
-second run downloads only the files that are missing or changed.
+Use a real directory for `assets/`. To keep the snapshot on another disk, bind-mount
+its directory at `assets/`. The downloader and submission preparation refuse a symbolic
+link at that path.
+
+The script checks the SHA-256 of `assets/asset-upload-manifest.json` against
+`receipt_sha256` in the lock. It uses that receipt to verify the source tree and
+the size and SHA-256 of each asset. On a second run it downloads only missing or
+changed files, including the receipt itself if it needs repair.
 
 For part of the payload, name the folders, relative to `assets/`:
 `./scripts/download_assets.sh --include "embodiments/simready/rby1m_wujihand2_beta2/**" --include "env/e4_hotel_fb/**"`.
@@ -80,8 +84,7 @@ permissions remain unresolved.
 The data is in two Hugging Face datasets:
 
 - [`RLWRLD/DexBench-eval`](https://huggingface.co/datasets/RLWRLD/DexBench-eval):
-  the frozen start-state rows and layout sets that evaluation replays (`eval/db_conditions/`) and
-  Hotel - Task 3's runtime inputs (`eval/db_h3_inputs/`).
+  the frozen start-state rows and the start-state sets that evaluation replays (`eval/db_conditions/`).
 - [`RLWRLD/DexBench-datasets`](https://huggingface.co/datasets/RLWRLD/DexBench-datasets):
   the training sets, one LeRobot v3.0 dataset for each of the 15 tasks (`db_r1/`
   to `db_h3/`) and one for all tasks (`multitask/`).
@@ -97,13 +100,13 @@ Evaluation needs the frozen start-state rows and their supporting inputs:
 ./scripts/download_datasets.sh --eval-conditions
 ```
 
-This command downloads `eval/db_conditions/` and `eval/db_h3_inputs/` from
+This command downloads `eval/db_conditions/` from
 `RLWRLD/DexBench-eval`. It checks
 every row file against the frozen sets in
-`source/dexbench_arena/dexbench_arena/benchmark/frozen/`, checks Retail - Task 1's layout sets
-and Manufacturing - Task 5's piles against `benchmark/frozen/inputs.json`, and checks that Hotel - Task 3's
-inputs give Hotel - Task 3's frozen rows. The check needs only `python3`. Then it installs
-the files in the checkout, in `outputs/db_conditions/` and `outputs/db_h3_inputs/`.
+`source/dexbench_arena/dexbench_arena/benchmark/frozen/`, and checks Retail - Task 1's layout sets,
+Manufacturing - Task 5's piles and Hotel - Task 3's saved in-hand starts against
+`benchmark/frozen/inputs.json`. The check needs only `python3`. Then it installs
+the files in the checkout, in `outputs/db_conditions/`.
 It refuses to overwrite a local file that differs; `--force` replaces it.
 
 Without `--eval-conditions`, the script downloads a repository into
@@ -211,6 +214,7 @@ score the cells.
 [Eval_Protocol.md](../docs/Eval_Protocol.md) describes the cells, how a task is
 scored, and how to serve each policy.
 
+To record an official entry in Docker, start with the [submission launch](../docker/README.md#start-a-leaderboard-submission).
 When submissions open, submit leaderboard entries to the separate repository
 [RLWRLD/DexBench-leaderboard](https://github.com/RLWRLD/DexBench-leaderboard). The
 [submission guide](../docs/Leaderboard_Submission.md) defines the required results,
@@ -218,7 +222,69 @@ complete success/failure trajectories, videos and release-settings validation.
 
 ### Reference checkpoints
 
-Reference checkpoints will be released on Hugging Face soon.
+GR00T and RLDX each use one step-60,000 checkpoint across all 15 tasks.
+The candidate snapshots are private. Downloading them requires access to each Hub
+repository. Both server revisions below are public. Both policies ran on the same frozen Retail - Task 2 (`r2`) Train row in v1.
+
+| Model key | Checkpoint at its evaluated revision | SHA-256 of `MANIFEST.sha256` |
+| --- | --- | --- |
+| `gr00t` | [RLWRLD/DexBench-GA-GR00T-N1.7-multitask](https://huggingface.co/RLWRLD/DexBench-GA-GR00T-N1.7-multitask/tree/35218bb386357f6888cade91de2c9e7bcb450602) | `eae4f60df12c722ea434f3d42af9a53ccd922288bcf06ea1abd9b91330b65757` |
+| `rldx11` | [RLWRLD/DexBench-GA-RLDX-1.1-multitask](https://huggingface.co/RLWRLD/DexBench-GA-RLDX-1.1-multitask/tree/fd1b1d80b4a1308c69da67297a5eb16c1065a524) | `4fb7197006e996542ef126e4d063f436a9c82f1c8c946c2f2ececb90fea274e5` |
+
+**Download and verify.** In the model server environment, select a snapshot from the
+table. Use its full commit from the link and its manifest digest. For GR00T:
+
+```bash
+MODEL=gr00t
+REPO=RLWRLD/DexBench-GA-GR00T-N1.7-multitask
+REV=35218bb386357f6888cade91de2c9e7bcb450602
+DIGEST=eae4f60df12c722ea434f3d42af9a53ccd922288bcf06ea1abd9b91330b65757
+CKPT="$PWD/checkpoints/$MODEL"
+hf download "$REPO" --revision "$REV" --local-dir "$CKPT"
+(cd "$CKPT" && printf '%s  MANIFEST.sha256\n' "$DIGEST" | sha256sum -c - && sha256sum -c MANIFEST.sha256)
+```
+
+**Serve the selected model.** Install the corresponding server environment from the
+linked source revision and run its command in that checkout. Use the absolute `CKPT`
+path from the download. These commands bind to loopback. The simulator must be able
+to reach that address. For GR00T, set `TOKEN_FILE` to a file
+containing your policy-server token and set `DEXBENCH_POLICY_API_TOKEN` to the same
+value in the simulator.
+
+- **GR00T N1.7** uses the left head camera, left wrist and right wrist in that order.
+  Generate the simulator's joint contract with those three cameras as described in
+  [the evaluation protocol](Eval_Protocol.md#5-serve-a-policy). [GR00T server source](https://github.com/RLWRLD/DexBench-Isaac-GR00T/tree/0acbcf9027240a622371da057dcbb2e86e233b41)
+
+  ```bash
+  python -m gr00t.eval.run_gr00t_server --model-path "$CKPT" --embodiment-tag NEW_EMBODIMENT \
+      --host 127.0.0.1 --port 5810 --api-token-file "$TOKEN_FILE"
+  ```
+
+- **RLDX-1.1** uses the eager server profile with ten uniform denoising steps. Add the
+  same source checkout to the simulator so the client can import
+  `rldx.serving.server.PolicyClient`. For Docker, add
+  `--mount "type=bind,src=$PWD/../RLDX-1,dst=/opt/RLDX-1,readonly"` to
+  `docker run` with the checkout beside DexBench. Inside the container, run
+  `export PYTHONPATH="/opt/RLDX-1${PYTHONPATH:+:$PYTHONPATH}"` before starting the evaluation. [RLDX-1 v1.1.0](https://github.com/RLWRLD/RLDX-1/tree/021f77618318b96eab3a7de2665a2e7813a1dfca)
+
+  ```bash
+  python -m rldx.eval.run_rldx_server --model-path "$CKPT" --embodiment-tag GENERAL_EMBODIMENT \
+      --host 127.0.0.1 --port 5813 --device cuda --runtime-profile eager \
+      --denoising-timesteps 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9
+  ```
+
+**Run one episode.** In the simulator shell, set `MODEL`, `REPO`, `REV` and `DIGEST`
+to the values for the model you started. From the DexBench checkout with the frozen
+conditions installed, run the first row of Retail - Task 2’s Train run `tc1_mf3` in v1.
+
+```bash
+/isaac-sim/python.sh scripts/evaluation/run_benchmark_cell.py --task r2 --cell train --version v1 \
+    --model "$MODEL" --slices '{"tc1_mf3":[0,1]}' --checkpoint "$REPO@$REV" \
+    --checkpoint-sha256 "$DIGEST" --output "outputs/baseline-$MODEL" -- --device cuda:0 --viz none
+```
+
+The run manifest records the checkpoint identity. This one row checks the serving
+connection and episode recording. Benchmark scores require the full scored cells.
 
 A report is `complete` only when every headline model ran every cell.
 [Eval_Protocol.md](../docs/Eval_Protocol.md), §10, tells you how to read a report
@@ -239,15 +305,8 @@ sudo ufw allow 47998/udp   # media stream
 sudo ufw allow 48322/tcp   # proxy, HTTPS mode only
 ```
 
-Create one shared directory, then open both shells with
-[the run command](../docker/README.md#run), each with
-`--mount type=bind,src=/tmp/dexbench_cloudxr,dst=/cloudxr` added before the image
-name ([CloudXR for teleoperation](../docker/README.md#cloudxr-for-teleoperation)):
-
-```bash
-# host
-mkdir -p /tmp/dexbench_cloudxr
-```
+Use the Docker guide to start both shells with the shared CloudXR directory and
+give the simulation container access to your desktop. [CloudXR for teleoperation](../docker/README.md#cloudxr-for-teleoperation)
 
 In the first shell, start the CloudXR server. It keeps the shell; start it before
 the simulation and keep it running. The image contains the CloudXR profile that
@@ -268,8 +327,8 @@ the refrigerator clutter) in the retail_v1 store with the RBY1-M Wuji Hand 2:
 cd /workspaces/dexbench_arena
 source /cloudxr/run/cloudxr.env
 
-/isaac-sim/python.sh scripts/imitation_learning/teleop.py \
-    --viz kit --device cpu \
+/isaac-sim/python.sh scripts/teleop/teleop.py \
+    --viz kit --device cuda:0 \
     dexbench_retail_v1_environment \
     --scene_layout fc_260821 --task retrieve_beverage_from_clutter --anchor Fridge \
     --teleop_device openxr \
@@ -277,7 +336,12 @@ source /cloudxr/run/cloudxr.env
     --start_pose teleop_home --rby1_control_hz 30
 ```
 
-Connect the headset, then press **Start AR** in the XR tab. `--arm_mode` takes
+On the Quest, open the [1.4 web client](https://nvidia.github.io/IsaacCapture/client/release-1.4.x/),
+enter the simulation host's LAN IP, and accept the certificate for that host on port 48322.
+Select **Connect** and enable hand tracking. In the Isaac Lab window select **XR → Start AR**,
+then press **B** with that window focused to take control.
+
+`--arm_mode` takes
 `left`, `right` or `dual_arm`. `--start_pose teleop_home` names the start pose
 (the task's default otherwise), and `--rby1_control_hz 30` controls and records
 the robot at 30 Hz, the rate a policy runs at.
@@ -287,8 +351,8 @@ output file and a target count. The CloudXR server must still run:
 
 ```bash
 # second shell - inside the container
-/isaac-sim/python.sh scripts/imitation_learning/record_demos.py \
-    --viz kit --device cpu \
+/isaac-sim/python.sh scripts/teleop/record_demos.py \
+    --viz kit --device cuda:0 \
     --dataset_file outputs/my_demos.hdf5 \
     --num_demos 5 --num_success_steps 15 \
     dexbench_retail_v1_environment \
@@ -298,10 +362,33 @@ output file and a target count. The CloudXR server must still run:
     --start_pose teleop_home --rby1_control_hz 30
 ```
 
-`outputs/` is the directory the run command mounts from the host. The file keeps only successful episodes. Keep `--num_success_steps` near 15. With
+`outputs/` is the directory the run command mounts from the host. A take that meets the success condition is saved. A take explicitly saved on an operator reset carries its actual verdict. Keep `--num_success_steps` near 15. With
 1, a demonstration ends the first time the success condition is true, and for a
 place task the object then still moves in the last frame. Such episodes rarely
 replay.
+
+Each row in `<stem>.episodes.jsonl` names its HDF5 demo in `exported_demo` and carries that
+demo's boolean `success`. A discarded take has both fields set to `null`. To check an older
+session, run this inside the container after the recorder exits:
+
+```bash
+/isaac-sim/python.sh scripts/teleop/migrate_episode_verdicts.py outputs/my_demos.hdf5
+```
+
+Add `--output outputs/my_demos.repaired.episodes.jsonl` to write a new sidecar after validation.
+Use the original recording and its complete episode log. In a legacy session, a reset could save
+a failure and the next success could repeat its demo name. The migration checks the old writer’s
+numbering across the session, matches saved takes in order, and verifies every sample count.
+If the checks fail, inspect the original files before using the session.
+
+For a collection recording that saved a reset before a successful take, check the HDF5 row map
+with the same command and `--collection-rows`. Add `--output outputs/my_demos.repaired.hdf5`
+to write the corrected map to a new recording. A saved HDF5 group can have zero action samples.
+The migration requires a recorded trajectory for each group before it reassigns collection rows.
+If a group has zero samples, inspect the source recording before using its map.
+
+To use a repaired recording and its sidecar,
+place copies in a separate directory with matching stems. Keep the originals together.
 
 ## Local Python
 

@@ -10,7 +10,6 @@ process's wall clock."""
 from __future__ import annotations
 
 import importlib
-import importlib.util
 import json
 import os
 import signal
@@ -36,12 +35,6 @@ CLIENT = "/opt/model-client"
 """A model's client package (``backend.pythonpath``): the simulator must import it, the recipe's setup checks it can."""
 FAKE_GPUS = [str(11 + 2 * index) for index in range(4)]
 """The local executor's device ids: none exists, and each process's ``CUDA_VISIBLE_DEVICES`` must be one of them."""
-
-
-@pytest.fixture(params=["local", pytest.param("ray", marks=pytest.mark.skipif(
-    importlib.util.find_spec("ray") is None, reason="the Ray executor needs Ray (ray==2.58.1)"))])
-def kind(request):
-    return request.param
 
 
 def _executor(kind, config, output):
@@ -285,12 +278,17 @@ def test_a_crashed_or_lost_attempt_keeps_its_finished_episodes_and_the_next_runs
     assert not _left_running(output)
 
 
-def test_the_local_backend_runs_without_ray_and_finds_its_gpus(monkeypatch, tmp_path):
-    """No Ray in a local launch's processes; its GPUs are the ones listed, or the first of those visible."""
+@pytest.mark.requires_ray
+def test_importing_the_local_backend_leaves_ray_unloaded():
+    """An optional Ray import is observable only when Ray is installed."""
+    pytest.importorskip("ray")
     imported = subprocess.run([sys.executable, "-c", "import sys, eval_launch.local_backend; "
                                "print(sorted(m for m in sys.modules if m == 'ray' or m.startswith('ray.')))"],
                               capture_output=True, text=True, check=True)
     assert imported.stdout.strip() == "[]"
+
+
+def test_local_backend_finds_its_gpus(monkeypatch, tmp_path):
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "4,6")
     assert local_backend.local_gpus({}) == ["4", "6"]
     assert local_backend.local_gpus({"gpus": 1}) == ["4"]
@@ -315,11 +313,12 @@ def test_a_unit_sharing_its_gpu_with_other_simulators_gets_their_share_of_time(t
     assert not _left_running(output)
 
 
-@pytest.mark.skipif(importlib.util.find_spec("ray") is None, reason="the Ray executor needs Ray (ray==2.58.1)")
+@pytest.mark.requires_ray
 def test_a_ray_server_takes_its_secrets_from_its_own_node_and_ray_carries_their_names_only(tmp_path, monkeypatch):
     """The servers' environment reaches each server actor as an argument, which Ray keeps on the head: a variable the
     config names a secret goes by name only, and the server gets the value of the node its actor runs on (here the
     workers' runtime environment stands in for a worker pod's secretKeyRef)."""
+    pytest.importorskip("ray")
     ray_backend = importlib.import_module("eval_launch.ray_backend")
     units = _units(2)
     config, output, plan = _launch(tmp_path, monkeypatch, "ray", units)
@@ -384,7 +383,7 @@ def test_a_lone_station_running_the_last_unit_is_kept_and_its_failure_runs_again
     assert not _left_running(output)
 
 
-@pytest.mark.skipif(importlib.util.find_spec("ray") is None, reason="the Ray executor needs Ray (ray==2.58.1)")
+@pytest.mark.requires_ray
 def test_a_worker_pod_is_released_only_once_ray_can_fence_its_whole_node(tmp_path, monkeypatch, capsys):
     """The node of a pod (here this host's Ray instance, advertising pod w-0's resource and the tag of its join) is
     released only when Ray can place a fence of all its GPUs there: never while a station's placement group holds one,

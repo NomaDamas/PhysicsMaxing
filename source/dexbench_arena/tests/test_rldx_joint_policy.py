@@ -63,9 +63,9 @@ def runner_parser(monkeypatch):
         parser = get_dexbench_arena_cli_parser(argparse.ArgumentParser())
         parsers.append(policy_runner_cli.add_policy_cli_args(parser, RldxRby1WujiJointRemotePolicy))
 
-    launcher = types.ModuleType("_dexbench_arena_script")
+    launcher = types.ModuleType("dexbench_arena.script_launcher")
     launcher.run_upstream_evaluation_script = run_upstream_evaluation_script
-    monkeypatch.setitem(sys.modules, "_dexbench_arena_script", launcher)
+    monkeypatch.setitem(sys.modules, "dexbench_arena.script_launcher", launcher)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     monkeypatch.setattr(policy_runner_cli, "add_policy_cli_args", policy_runner_cli.add_policy_cli_args)
     script = Path(__file__).resolve().parents[3] / "scripts" / "evaluation" / "policy_runner.py"
@@ -73,9 +73,13 @@ def runner_parser(monkeypatch):
     return parsers[0]
 
 
-@pytest.mark.parametrize("image_size", [None, [180, 320, 3]])
-@pytest.mark.parametrize("image_size_last", [False, True], ids=["before_other_options", "before_environment"])
-def test_runner_cli_builds_rldx_without_model(monkeypatch, runner_parser, image_size, image_size_last):
+@pytest.mark.parametrize("image_size, image_size_last", [
+    pytest.param(None, False, id="default-size"),
+    pytest.param([180, 320, 3], False, id="before-other-options"),
+    pytest.param([180, 320, 3], True, id="before-environment"),
+])
+@pytest.mark.parametrize("public_client", [False, True], ids=["legacy-client", "public-v1.1-client"])
+def test_runner_cli_builds_rldx_without_model(monkeypatch, runner_parser, image_size, image_size_last, public_client):
     from isaaclab_arena.evaluation.policy_runner_cli import build_policy_from_cli
 
     policy_args = ["--policy_device", "cpu", "--action_chunk_length", "4", "--scheduler", "chunk"]
@@ -92,9 +96,17 @@ def test_runner_cli_builds_rldx_without_model(monkeypatch, runner_parser, image_
     client.ping = lambda: True
     client.timeout_ms = 15000
     client.socket = types.SimpleNamespace(setsockopt=lambda option, value: None, close=lambda **kwargs: None)
-    module = types.ModuleType("rldx.policy.server_client")
-    module.PolicyClient = lambda **kwargs: client
-    monkeypatch.setitem(sys.modules, "rldx.policy.server_client", module)
+    module_name = "rldx.serving.server" if public_client else "rldx.policy.server_client"
+    module = types.ModuleType(module_name)
+    if public_client:
+        module.PolicyClient = lambda host, port, api_token: client
+    else:
+        monkeypatch.setitem(sys.modules, "rldx.serving.server", None)
+        def old_client(host, port, api_token, strict):
+            assert strict is False
+            return client
+        module.PolicyClient = old_client
+    monkeypatch.setitem(sys.modules, module_name, module)
     policy = build_policy_from_cli(RldxRby1WujiJointRemotePolicy, args)
     expected_size = image_size or [360, 640, 3]
     assert policy.config == RldxRemotePolicyCfg(
@@ -114,6 +126,20 @@ def test_runner_cli_builds_rldx_without_model(monkeypatch, runner_parser, image_
             assert frames.dtype == np.uint8
             np.testing.assert_array_equal(frames, np.full(frames.shape, pixel, dtype=np.uint8))
     policy.close()
+
+
+def test_public_rldx_reports_missing_client_dependency(tmp_path, monkeypatch):
+    serving = types.ModuleType("rldx.serving")
+    serving.__path__ = [str(tmp_path)]
+    (tmp_path / "server.py").write_text("import msgpack\n")
+    monkeypatch.setitem(sys.modules, "rldx.serving", serving)
+    monkeypatch.delitem(sys.modules, "rldx.serving.server", raising=False)
+    monkeypatch.setitem(sys.modules, "msgpack", None)
+    monkeypatch.setitem(sys.modules, "rldx.policy.server_client", None)
+
+    with pytest.raises(ModuleNotFoundError) as exc:
+        RldxRby1WujiJointRemotePolicy(RldxRemotePolicyCfg(policy_device="cpu"))
+    assert exc.value.name == "msgpack"
 
 
 @pytest.mark.parametrize("sizes", [[], [180], [180, 320], [180, 320, 3, 3], [180, "wide", 3]])

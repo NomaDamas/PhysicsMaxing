@@ -35,9 +35,11 @@ import yaml
 
 from dexbench_arena import REPO_ROOT
 from dexbench_arena.benchmark import BENCHMARK_CONFIGS, MANIFEST as MANIFEST_NAME
-from dexbench_arena.benchmark.frozen import pinned_path, pinned_version_rows
+from dexbench_arena.benchmark import frozen
+from dexbench_arena.benchmark.frozen import input_problems, pinned_path, pinned_version_rows
 from dexbench_arena.benchmark.models import CONFIG_MODEL_FIELDS, ModelEntry, resolve_model
-from dexbench_arena.benchmark.protocol import DEFAULT_EVAL_VERSION, EVAL_VERSIONS, PRE_VERSION_EVAL_VERSION, cell_rows
+from dexbench_arena.benchmark.protocol import (CONDITIONS_ROOT, DEFAULT_EVAL_VERSION, EVAL_VERSIONS,
+                                               PRE_VERSION_EVAL_VERSION, cell_rows)
 
 from eval_launch import PACKAGE_DIR
 from eval_launch.layout import gpu_count
@@ -292,7 +294,11 @@ def missing_inputs(manifest: Mapping[str, Any], states: Mapping[str, Mapping[str
                    root: Path = REPO_ROOT) -> dict[str, str]:
     """``{path: the command that installs it}`` for every file a planned task's units read from the tree at ``root``
     that is not there: each planned cell's row files, and the task's ``runtime_inputs`` (the spec's, through the
-    manifest: DB-H3's input package). A unit on such a tree would fail at its start, every one alike."""
+    manifest: DB-H3's starts, DB-R1's layouts, DB-M5's piles). A runtime input that is a start-state set
+    pinned in ``benchmark/frozen/inputs.json`` counts as missing unless its files are exactly the pinned ones
+    (``frozen.input_problems``, the check ``download_datasets.sh --eval-conditions`` makes); any other is a file. A
+    unit on such a tree would fail at its start, every one alike."""
+    sets = json.loads(frozen.INPUTS_PIN.read_text())
     missing: dict[str, str] = {}
     for task, state in states.items():
         if not state.get("runnable"):
@@ -303,7 +309,10 @@ def missing_inputs(manifest: Mapping[str, Any], states: Mapping[str, Mapping[str
                 if not (root / row["path"]).is_file():
                     missing[row["path"]] = ROWS_COMMAND
         for path, command in (entry.get("runtime_inputs") or {}).items():
-            if not (root / path).is_file():
+            if path in sets:
+                if input_problems(root / CONDITIONS_ROOT, {path: sets[path]}):
+                    missing[path] = command
+            elif not (root / path).is_file():
                 missing[path] = command
     return missing
 

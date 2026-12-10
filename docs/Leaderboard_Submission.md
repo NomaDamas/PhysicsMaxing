@@ -155,7 +155,11 @@ remain the submitter's reported results after evidence review.
 
 Use a clean accepted Git checkout with the package installed and a running model server.
 The validator requires recorded `code.dirty: false` for the run and every episode; dirty
-or unknown checkout state is refused. Keep generated files outside tracked source paths.
+or unknown checkout state is refused. A checkout that downloads its assets
+(`reproducibility/assets.lock.json`) must also hold the whole snapshot that the lock pins, unchanged: submission
+preparation verifies the receipt against the SHA-256 in the lock and checks every asset against that receipt.
+Use a real directory or a bind mount for `assets/`. To restore missing or changed files
+and remove extra files, run `./scripts/download_assets.sh --prune`. Keep generated files outside tracked source paths.
 Download the release's evaluation conditions after access is available:
 
 ```bash

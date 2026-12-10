@@ -35,7 +35,7 @@ from dexbench_arena.tasks.conveyor_placement import (
     reset_conveyor_placement,
 )
 from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M, object_descending_faster_than, object_lifted
-from dexbench_arena.tasks.task_termination import task_termination_cfg
+from dexbench_arena.tasks.task_termination import placement_progress, task_termination_cfg
 
 LIFT_TO_CONVEYOR_INSTRUCTION = "Lift the package off the cage with both hands and place it on the conveyor."
 
@@ -151,20 +151,8 @@ class DexBenchLiftToConveyorTask(TaskBase):
         return None
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        return task_termination_cfg(
-            self.episode_length_s,
-            self.termination_cfg,
-            partial_credit=self._partial_credit_chain(),
-            partial_credit_name="lift_to_conveyor",
-            partial_credit_description=(
-                "Grasp the parcel, lift it out of the cage, carry it over the conveyor, set it down settled."
-            ),
-        )
-
-    def _partial_credit_chain(self) -> list:
-        """Partial credit: lifted -> out of the cage -> over the conveyor -> placed and settled."""
         object_cfg = SceneEntityCfg(self.object_name)
-        return [
+        handling = [
             partial(object_lifted, object_cfg=object_cfg, min_height_gain_m=GRASP_HEIGHT_GAIN_M),
             partial(package_clear_of_cage, object_name=self.object_name, box_sizes_xyz=self._box_sizes_xyz, min_z=None),
             partial(
@@ -174,8 +162,12 @@ class DexBenchLiftToConveyorTask(TaskBase):
                 surface_xy_rects=self._conveyor_xy_rects,
                 min_z_m=self._conveyor_floor_z_m,
             ),
-            self.termination_cfg.success,
         ]
+        progress = placement_progress(
+            "lift_to_conveyor", handling, self.termination_cfg.success,
+            description="Lift the parcel, clear the cage and carry it over the conveyor. A settled placement earns full credit.",
+        )
+        return task_termination_cfg(self.episode_length_s, self.termination_cfg, partial_credit_criteria=[progress])
 
     def get_events_cfg(self) -> Any:
         return self.events_cfg

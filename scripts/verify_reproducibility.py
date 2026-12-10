@@ -400,9 +400,10 @@ def worktree_state(root: Path, pins: dict[str, Any]) -> dict[str, Any]:
         "cloudxr_profile_sha256": _sha256_file(profile) if profile.is_file() else None,
     }
     if state["assets_initialised"] and pins.get("assets") and lock is not None:
-        receipt = read_receipt(assets)
-        if receipt is None:
-            state["assets_mismatches"] = ["asset-upload-manifest.json: missing; the download did not finish"]
+        try:
+            receipt = read_receipt(assets, lock)
+        except ValueError as error:
+            state["assets_mismatches"] = [str(error)]
         else:
             state["assets_head"] = receipt.get("source_assets_tree")
             if receipt.get("repository") != lock["repo_id"]:

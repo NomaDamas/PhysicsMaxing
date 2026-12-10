@@ -184,6 +184,7 @@ def part_placed_in_kit_box_compartment(
         belt_top_z=belt_top_z,
         max_gap=max_belt_gap_m,
     )
+    in_seated_box = inside & seated[:, None]
     if hand_sensor_names is not None:
         from dexbench_arena.tasks.predicates.release import HAND_RELEASED_MAX_FORCE_N, hand_force_on_object
 
@@ -195,7 +196,18 @@ def part_placed_in_kit_box_compartment(
             mass = torch.stack([base.scene[name].data.body_mass.torch.reshape(-1) for name in part_names], dim=1)
             limit = hand_release_limit_n(mass.to(force), limit, max_hand_weight_fraction)
         inside = inside & (force.to(inside.device) <= torch.as_tensor(limit).to(inside.device))
-    return sustained(base, inside.any(dim=1) & seated, hold_time_s, hold_key)
+    held = sustained(base, inside.any(dim=1) & seated, hold_time_s, hold_key)
+    base._m5_in_compartment = in_seated_box
+    base._m5_accepted_parts = inside & seated[:, None] & held[:, None]
+    return held
+
+
+def kit_part_in_compartment(env, part_index: int):
+    return env.unwrapped._m5_in_compartment[:, part_index]
+
+
+def kit_part_accepted(env, part_index: int):
+    return env.unwrapped._m5_accepted_parts[:, part_index]
 
 
 def kit_box_reached_belt_end(env, kit_box_name: str, leading_edge_local_x: float, belt_end_x: float) -> torch.Tensor:

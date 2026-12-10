@@ -8,6 +8,7 @@ import dataclasses
 import math
 from collections.abc import Mapping
 from dataclasses import MISSING
+from functools import partial
 from typing import Any
 
 from isaaclab.managers import TerminationTermCfg
@@ -20,10 +21,13 @@ from isaaclab_arena.tasks.task_termination_cfg import TaskTerminationCfg
 from isaaclab_arena.utils.configclass import make_configclass
 
 from dexbench_arena.contact_materials import HandContactMaterialCfg
-from dexbench_arena.tasks.kit_box_placement import part_placed_in_kit_box_compartment, kit_box_reached_belt_end
+from dexbench_arena.tasks.kit_box_placement import (
+    kit_box_reached_belt_end, kit_part_accepted, kit_part_in_compartment, part_placed_in_kit_box_compartment,
+)
 from dexbench_arena.tasks.predicates.release import HAND_RELEASED_MAX_FORCE_N
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M, object_center_lifted_from_rest
 from dexbench_arena.tasks.recording_hooks import DexBenchRecordingTask
-from dexbench_arena.tasks.task_termination import task_termination_cfg
+from dexbench_arena.tasks.task_termination import best_candidate_progress, task_termination_cfg
 from dexbench_arena.variations.kit_box_compartment_variation import empty_compartment_event, replay_empty_compartment
 
 PLACE_PART_RELEASE_HOLD_S = 0.5
@@ -182,10 +186,22 @@ class DexBenchPlacePartInMovingKitBoxTask(DexBenchRecordingTask):
         return self.scene_cfg
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        """The terms as Arena's ``TaskTerminationCfg`` (``task_termination.task_termination_cfg``): success, the
-        belt-end failure, and ``timeout_s`` from ``episode_length_s``; no partial-credit chain."""
-
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        success = self.termination_cfg.success
+        stages = {
+            name: [
+                partial(object_center_lifted_from_rest, object_name=name, center_local=success.params["part_center_local"],
+                        min_height_gain_m=GRASP_HEIGHT_GAIN_M),
+                partial(kit_part_in_compartment, part_index=i),
+                partial(kit_part_accepted, part_index=i),
+            ]
+            for i, name in enumerate(self.part_names)
+        }
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit_criteria=[best_candidate_progress(
+                "place_part_in_moving_kit_box",
+                "Lift a candidate part, place it in the selected compartment, then let go.", stages)],
+        )
 
     def get_events_cfg(self) -> Any:
         return self.events_cfg

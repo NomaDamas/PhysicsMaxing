@@ -34,7 +34,7 @@ On one host, your checkout can be the tree:
 
 ```bash
 ./scripts/download_assets.sh
-./scripts/download_datasets.sh --eval-conditions   # outputs/db_conditions/ and outputs/db_h3_inputs/, each checked
+./scripts/download_datasets.sh --eval-conditions   # outputs/db_conditions/: the frozen rows, each checked, and the start sets they name
 ```
 
 ## 2. Pick a path
@@ -93,7 +93,7 @@ path A. Before a full launch, `$L $C --smoke` runs one station for a few rows an
 
 ```mermaid
 flowchart LR
-    stage["stage_tree.sh<br/>tree: assets, outputs/db_conditions,<br/>outputs/db_h3_inputs, .source-commit"]
+    stage["stage_tree.sh<br/>tree: assets, outputs/db_conditions,<br/>.source-commit"]
     cfg["config.yaml<br/>model, tasks, cells,<br/>server recipe, backend"]
     plan["--plan-only: the estimate, nothing written<br/>--start / --local: plan.json"]
     run["--local, or the k8s pods<br/>units/&lt;unit&gt;/&lt;attempt&gt;/, logs/"]

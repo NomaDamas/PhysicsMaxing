@@ -41,3 +41,10 @@ def test_a_camera_rerecord_of_h3_gets_the_embodiments_wrist_cameras():
         args.enable_cameras = True
         apply_rerecord_camera_defaults(args)
         assert args.wrist_cameras is expected
+
+
+def test_a_build_given_the_old_starts_directory_reads_the_start_set():
+    from dexbench_arena.tasks.h3_objects import H3_INPUTS_DIR, H3_STARTS_DIR
+
+    cfg = H3Environment().with_current_values(H3EnvironmentCfg(h3_inputs_dir=H3_INPUTS_DIR))
+    assert cfg.h3_inputs_dir == H3_STARTS_DIR

@@ -6,14 +6,16 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-import runpy
 import shlex
 
 import pytest
 
+pytest.importorskip("isaaclab_arena.utils.isaaclab_utils.simulation_app")
+
+from dexbench_arena import script_launcher
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-WRAPPER_HELPER = REPO_ROOT / "scripts" / "imitation_learning" / "_dexbench_arena_script.py"
 ISAACLAB_ROOT = REPO_ROOT / "submodule" / "isaaclab_arena" / "submodules" / "IsaacLab"
 ARENA_CLI = REPO_ROOT / "submodule" / "isaaclab_arena" / "isaaclab_arena" / "cli" / "isaaclab_arena_cli.py"
 APP_LAUNCHER = ISAACLAB_ROOT / "source" / "isaaclab" / "isaaclab" / "app" / "app_launcher.py"
@@ -24,13 +26,8 @@ TELEOP_FLAGS = ("--teleop_device", "--cloudxr_env", "--auto_launch_cloudxr", "--
 
 
 @pytest.fixture(scope="module")
-def helper() -> dict:
-    return runpy.run_path(str(WRAPPER_HELPER))
-
-
-@pytest.fixture(scope="module")
-def compute(helper) -> object:
-    return helper["_compute_lab_argv"]
+def compute() -> object:
+    return script_launcher._compute_lab_argv
 
 
 def _lab_argv(compute, script_name: str, command: str) -> list[str]:
@@ -64,12 +61,12 @@ def test_the_documented_openxr_command_selects_the_isaacteleop_stack(compute):
     assert lab_argv[1:5] == ["--viz", "kit", "--device", "cpu"]
 
 
-def test_every_kit_args_folds_into_one_token_in_front(helper):
+def test_every_kit_args_folds_into_one_token_in_front():
     """``with_kit_args_first`` takes any number of ``--kit_args``, in either form and wherever they stand (after an
     environment subcommand too, with spaces in a value), and leaves one token in front: DexBench's settings, then the
     values given, in order. A second pass, as a re-spawned process makes, changes nothing."""
-    first = helper["with_kit_args_first"]
-    dexbench = " ".join(helper["DEXBENCH_KIT_ARGS"])
+    first = script_launcher.with_kit_args_first
+    dexbench = " ".join(script_launcher.DEXBENCH_KIT_ARGS)
     argv = shlex.split("--viz none --kit_args '--/app/foo=1 --/app/baz=3' dexbench_retail_v1_environment "
                        "--kit_args=--/app/bar=2 --enable_cameras")
     folded = first(argv)
@@ -80,7 +77,7 @@ def test_every_kit_args_folds_into_one_token_in_front(helper):
 
 
 @pytest.mark.parametrize("given", ["", " --kit_args '--/app/foo=1'", " --kit_args=--/app/foo=1"])
-def test_an_openxr_run_streams_textures_and_keeps_the_users_kit_args_last(helper, compute, given):
+def test_an_openxr_run_streams_textures_and_keeps_the_users_kit_args_last(compute, given):
     """DexBench's Kit settings go first for every Lab script; the XR experience turns texture streaming off and an
     OpenXR run turns it back on; any Kit setting the user gave comes last."""
 
@@ -89,7 +86,7 @@ def test_an_openxr_run_streams_textures_and_keeps_the_users_kit_args_last(helper
         assert len(kit_args) == 1
         return kit_args[0].removeprefix("--kit_args=").split()
 
-    dexbench = list(helper["DEXBENCH_KIT_ARGS"])
+    dexbench = list(script_launcher.DEXBENCH_KIT_ARGS)
     openxr = settings("teleop.py", f"--viz kit{given} dexbench_retail_v1_environment --teleop_device openxr")
     assert openxr[: len(dexbench) + 2] == [*dexbench,
                                            "--/rtx-transient/resourcemanager/enableTextureStreaming=true",
@@ -241,7 +238,7 @@ def test_without_enable_cameras_the_lab_side_is_told_to_skip_them(compute):
 
 
 
-def test_scripts_without_the_teleop_flags_get_no_injections(helper, compute):
+def test_scripts_without_the_teleop_flags_get_no_injections(compute):
     lab_argv = _lab_argv(
         compute,
         "replay_demos.py",
@@ -249,7 +246,7 @@ def test_scripts_without_the_teleop_flags_get_no_injections(helper, compute):
     )
 
     assert lab_argv == [
-        "--kit_args=" + " ".join(helper["DEXBENCH_KIT_ARGS"]),
+        "--kit_args=" + " ".join(script_launcher.DEXBENCH_KIT_ARGS),
         "--dataset_file",
         "d.hdf5",
         "--task",
@@ -274,10 +271,10 @@ def test_scripts_without_the_teleop_flags_get_no_injections(helper, compute):
         (["--headless"], False),
     ],
 )
-def test_the_headless_replay_patch_follows_the_viz_flag(helper, head, headless):
+def test_the_headless_replay_patch_follows_the_viz_flag(head, headless):
     """IsaacLab has no --headless; `--viz none` is what a headless replay passes."""
 
-    assert helper["_head_runs_headless"](head) is headless
+    assert script_launcher._head_runs_headless(head) is headless
 
 
 def _declared_flags(path: Path) -> set[str]:
@@ -290,14 +287,14 @@ def _declared_flags(path: Path) -> set[str]:
     return flags
 
 
-def test_teleop_capable_scripts_match_the_upstream_flags(helper):
+def test_teleop_capable_scripts_match_the_upstream_flags():
     """A pin bump that moves these flags must not pass silently."""
 
     if not ISAACLAB_ROOT.exists():
         pytest.skip("IsaacLab submodule is not checked out")
 
     declares = set()
-    for script_name, relpath in helper["ISAACLAB_SCRIPT_RELPATHS"].items():
+    for script_name, relpath in script_launcher.ISAACLAB_SCRIPT_RELPATHS.items():
         flags = _declared_flags(ISAACLAB_ROOT / relpath)
         if all(flag in flags for flag in TELEOP_FLAGS):
             declares.add(script_name)
@@ -306,7 +303,7 @@ def test_teleop_capable_scripts_match_the_upstream_flags(helper):
                 f"{script_name} declares only part of {TELEOP_FLAGS}; the wrapper assumes all or nothing"
             )
 
-    assert declares == set(helper["TELEOP_CAPABLE_LAB_SCRIPTS"])
+    assert declares == set(script_launcher.TELEOP_CAPABLE_LAB_SCRIPTS)
 
 
 @pytest.mark.parametrize(
@@ -320,15 +317,15 @@ def test_teleop_capable_scripts_match_the_upstream_flags(helper):
     ],
     ids=["documented", "environment-named-first", "another-environment", "presets-after", "dexbench-file-name"],
 )
-def test_an_experiment_run_keeps_its_physics_backend(compute, helper, before, after):
+def test_an_experiment_run_keeps_its_physics_backend(compute, before, after):
     """The Run's --presets reaches the launcher wherever the environment is named, or the line is refused."""
 
     command = f"{before} --experiment db_r2_collect.yaml --run tc1 {after}"
     if "hotel" in before or "--presets" in after:
         with pytest.raises(SystemExit):
-            helper["expand_experiment_run"](shlex.split(command))
+            script_launcher.expand_experiment_run(shlex.split(command))
         return
-    lab_argv, head, env_name, tail = compute("record_demos.py", helper["expand_experiment_run"](shlex.split(command)))
+    lab_argv, head, env_name, tail = compute("record_demos.py", script_launcher.expand_experiment_run(shlex.split(command)))
     assert _value_after(head, "--presets") == "newton"
     assert env_name == "dexbench_retail_v1_environment"
     assert "dexbench_retail_v1_environment" not in tail and "--presets" not in tail
@@ -345,15 +342,7 @@ RECORD = (
 )
 
 
-@pytest.mark.parametrize("presets", ["", "--presets newton "], ids=["default", "presets-newton"])
-def test_recording_skips_the_hard_sim_reset_without_reading_presets(compute, presets):
-    """A hard reset re-finalizes the Newton model and drops the Lab actuator gains. Every DexBench
-    environment runs on Newton, so the rule does not read --presets."""
-
-    assert "--no-reset_sim_buffer_each_episode" in _lab_argv(compute, "record_demos.py", presets + RECORD)
-
-
-def test_every_environment_the_wrapper_takes_builds_on_newton_only(helper):
+def test_every_environment_the_wrapper_takes_builds_on_newton_only():
     """The wrapper takes only a dexbench_*_environment name (_compute_lab_argv) and drops the Isaac Lab
     scripts' hard reset for it without reading the backend: record_demos.py's flag here, annotate_demos.py's
     sim.reset() once the environment is made. Every registered environment such a name reaches is a DexBench
@@ -367,11 +356,11 @@ def test_every_environment_the_wrapper_takes_builds_on_newton_only(helper):
 
     ensure_dexbench_environments_registered()
     registry = EnvironmentRegistry()
-    taken = [name for name in registry.get_all_keys() if helper["_ENVIRONMENT_NAME"].fullmatch(name)]
+    taken = [name for name in registry.get_all_keys() if script_launcher._ENVIRONMENT_NAME.fullmatch(name)]
     assert taken, "no DexBench environment registered"
     assert not [name for name in taken if not issubclass(registry.get_component_by_name(name), DexBenchSceneEnvironmentBase)]
     with pytest.raises(SystemExit, match="no DexBench environment named"):
-        helper["_compute_lab_argv"]("record_demos.py", ["--dataset_file", "d.hdf5", "kitchen_pick_and_place"])
+        script_launcher._compute_lab_argv("record_demos.py", ["--dataset_file", "d.hdf5", "kitchen_pick_and_place"])
 
 
 def test_the_sim_reset_is_left_alone_elsewhere(compute):
@@ -392,9 +381,10 @@ def _lab_reset_choice(lab_argv):
 
 
 @pytest.mark.parametrize(
-    "head_flag, tail_flag, expected",
+    "head_option, tail_flag, expected",
     [
         (None, None, False),
+        ("--presets newton", None, False),
         ("--no-reset_sim_buffer_each_episode", None, False),
         (None, "--no-reset_sim_buffer_each_episode", False),
         ("--reset_sim_buffer_each_episode", None, True),
@@ -403,9 +393,9 @@ def _lab_reset_choice(lab_argv):
         ("--reset_sim_buffer_each_episode", "--no-reset_sim_buffer_each_episode", False),
     ],
 )
-def test_an_explicit_sim_reset_choice_wins_wherever_it_is_written(compute, head_flag, tail_flag, expected):
+def test_an_explicit_sim_reset_choice_wins_wherever_it_is_written(compute, head_option, tail_flag, expected):
     head, env, tail = RECORD.partition("dexbench_retail_v1_environment")
-    command = f"{head_flag or ''} {head}{env}{tail} {tail_flag or ''}"
+    command = f"{head_option or ''} {head}{env}{tail} {tail_flag or ''}"
     lab_argv, _, _, env_tail = compute("record_demos.py", shlex.split(command))
 
     assert _lab_reset_choice(lab_argv) is expected
@@ -414,17 +404,17 @@ def test_an_explicit_sim_reset_choice_wins_wherever_it_is_written(compute, head_
     assert not any(token in reset_flags for token in env_tail)
 
 
-def test_record_demos_still_declares_the_sim_reset_flag(helper):
+def test_record_demos_still_declares_the_sim_reset_flag():
     if not ISAACLAB_ROOT.exists():
         pytest.skip("IsaacLab submodule is not checked out")
 
-    flags = _declared_flags(ISAACLAB_ROOT / helper["ISAACLAB_SCRIPT_RELPATHS"]["record_demos.py"])
+    flags = _declared_flags(ISAACLAB_ROOT / script_launcher.ISAACLAB_SCRIPT_RELPATHS["record_demos.py"])
     assert "--reset_sim_buffer_each_episode" in flags
 
 
 
 
-_COMMAND_START = re.compile(r"scripts/imitation_learning/(teleop|record_demos)\.py")
+_COMMAND_START = re.compile(r"scripts/(?:teleop|imitation_learning)/(teleop|record_demos)\.py")
 
 
 def _documented_commands() -> list[tuple[str, str, list[str]]]:
@@ -454,7 +444,7 @@ def _documented_commands() -> list[tuple[str, str, list[str]]]:
     return found
 
 
-def test_the_docs_show_commands_that_survive_the_rewrite(compute, helper):
+def test_the_docs_show_commands_that_survive_the_rewrite(compute):
     """A documented command must reach the Lab parser without unknown flags."""
 
     if not ISAACLAB_ROOT.exists():
@@ -466,10 +456,10 @@ def test_the_docs_show_commands_that_survive_the_rewrite(compute, helper):
     known_to_arena = _declared_flags(ARENA_CLI) | _declared_flags(APP_LAUNCHER)
     problems = []
     for location, script_name, tokens in commands:
-        expanded = helper["strip_collection_flags"](helper["expand_experiment_run"](tokens))[0]
-        argv, _ = helper["_take_episode_video_dir"](script_name, expanded)
+        expanded = script_launcher.strip_collection_flags(script_launcher.expand_experiment_run(tokens))[0]
+        argv, _ = script_launcher._take_episode_video_dir(script_name, expanded)
         _, head, _, _ = compute(script_name, argv)
-        known_to_lab = _declared_flags(ISAACLAB_ROOT / helper["ISAACLAB_SCRIPT_RELPATHS"][script_name])
+        known_to_lab = _declared_flags(ISAACLAB_ROOT / script_launcher.ISAACLAB_SCRIPT_RELPATHS[script_name])
         for token in head:
             if not token.startswith("--"):
                 continue

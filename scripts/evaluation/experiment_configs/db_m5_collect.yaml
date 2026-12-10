@@ -10,7 +10,7 @@
 # A headset session records a Run with the IK twin given after the pair, --num_success_steps 20 so a take ends with the
 # hand drawn back from the kit box (a recorder flag, not the environment's)
 # and --teleop_session for the operator's view (--num_demos defaults to the rows left):
-#   /isaac-sim/python.sh scripts/imitation_learning/record_demos.py --dataset_file <file> \
+#   /isaac-sim/python.sh scripts/teleop/record_demos.py --dataset_file <file> \
 #       --num_success_steps 20 \
 #       --experiment db_m5_collect.yaml --run <part> --embodiment dexbench_rby1_wuji2 --teleop_device openxr \
 #       --teleop_session

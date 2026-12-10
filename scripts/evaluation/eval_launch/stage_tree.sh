@@ -12,7 +12,8 @@
 #      LFS payloads (git lfs pull --include="assets/**" --exclude=""), then a check that no file under assets/ is
 #      still a pointer (LFS files elsewhere, e.g. docs/, stay pointers and are not checked);
 #   4. the benchmark's runtime inputs (EVAL_INPUTS below: every cell's frozen rows, checked against benchmark/frozen/,
-#      and DB-H3's input package) with the tree's own scripts/download_datasets.sh;
+#      and the start-state sets they name, DB-H3's saved grasps among them) with the tree's own
+#      scripts/download_datasets.sh;
 #   5. .source-commit, the full commit the pods hold the tree to, and SHA256SUMS of every tracked file.
 # The launcher's own input check (plan.missing_inputs) sees whether files are there, not what they hold: this script's
 # steps are what make them right.
@@ -26,7 +27,7 @@
 # writes or prints a token, and git is told not to prompt. Each step prints its time.
 set -euo pipefail
 
-# What step 4 installs: --eval-conditions brings every cell's frozen rows and DB-H3's input package (eval/db_h3_inputs).
+# What step 4 installs: --eval-conditions brings eval/db_conditions: every cell's frozen rows and the start sets they name.
 EVAL_INPUTS=(--eval-conditions)
 
 # The repository this script came from: a user of another copy of the benchmark stages from their own

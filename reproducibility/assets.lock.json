@@ -1,7 +1,8 @@
 {
   "format_version": 1,
-  "note": "The assets snapshot scripts/download_assets.sh downloads into assets/: a commit of the Hugging Face dataset repo_id, and the assets/ tree it was uploaded from (its asset-upload-manifest.json records it). source_assets_tree is the assets pin that evaluation records and the Docker image labels carry.",
+  "note": "The assets snapshot scripts/download_assets.sh downloads into assets/: a commit of the Hugging Face dataset repo_id, and the assets/ tree it was uploaded from (its asset-upload-manifest.json records it). source_assets_tree is the assets pin that evaluation records and the Docker image labels carry. receipt_sha256 verifies the exact bytes of asset-upload-manifest.json at the pinned revision.",
   "repo_id": "RLWRLD/DexBench-assets",
   "revision": "4302f7312b1338f875c656eba583fafd19dbc495",
-  "source_assets_tree": "448cfc320131bd30e3613cdb6954290291e7916b"
+  "source_assets_tree": "448cfc320131bd30e3613cdb6954290291e7916b",
+  "receipt_sha256": "d076f32e9d2c24a1e5f5135549dcd29e6120c2c95c58181774d82c06190c917b"
 }

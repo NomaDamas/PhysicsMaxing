@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+from functools import wraps
 from pathlib import Path
 
 import h5py
@@ -272,6 +273,34 @@ def write_replay_sidecar(dataset_file, *, env, args, task, source):
 def episode_records_path(dataset_file):
     """``<stem>.episodes.jsonl`` beside the recording: Arena's per-episode records of it."""
     return Path(dataset_file).with_suffix(".episodes.jsonl")
+
+
+def with_teleop_episode_results(handler_class, episode_recorders):
+    """Pair each record_demos sidecar row with the episode that its single environment actually saved."""
+    last_export = (None, None)
+    core_fields = episode_recorders.core.func
+
+    @wraps(core_fields)
+    def record_take(env, env_id, **params):
+        nonlocal last_export
+        fields = core_fields(env, env_id, **params)
+        fields["exported_demo"], fields["success"] = last_export
+        last_export = (None, None)
+        return fields
+
+    episode_recorders.core.func = record_take
+    episode_recorders.exported_demo = None
+
+    class TeleopDatasetFileHandler(handler_class):
+        def write_episode(self, episode, demo_id=None, dataset_compression=True):
+            nonlocal last_export
+            index = self.get_num_episodes() if demo_id is None else demo_id
+            result = super().write_episode(episode, demo_id, dataset_compression)
+            if not episode.is_empty():
+                last_export = (f"demo_{index}", None if episode.success is None else bool(episode.success))
+            return result
+
+    return TeleopDatasetFileHandler
 
 
 def write_episode_records(env, path, *, job_name):

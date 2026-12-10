@@ -20,7 +20,7 @@ from dexbench_arena.environments.manipulation.newton_isotropic_inertia import in
 from dexbench_arena.evaluation.evaluation_signature import NEWTON_SHAPE_OVERRIDES_ATTRIBUTE
 from dexbench_arena.tasks.h3_runtime_bundle import load_h3_runtime_bundle
 from dexbench_arena.tasks.h3_objects import (
-    H3_INPUTS_DIR, H3_OBJECT_AXIS, H3_OBJECTS, H3_PACKAGES, resolve_h3_bundle,
+    H3_INPUTS_DIR, H3_OBJECT_AXIS, H3_OBJECTS, H3_PACKAGES, H3_STARTS_DIR, resolve_h3_bundle,
 )
 
 
@@ -35,7 +35,9 @@ class H3EnvironmentCfg(DexBenchEnvironmentCfg):
     runtime_bundle: str = ''
     runtime_bundle_sha256: str = ''
     h3_object: str = ''
-    h3_inputs_dir: str = H3_INPUTS_DIR
+    h3_inputs_dir: str = H3_STARTS_DIR
+    """The declared start-state set the bundles are resolved from. The field keeps its name: episode rows record
+    it in their environment_cfg, and the evaluation signature compares fields by name."""
     rby1_control_hz: int = int(CONTROL_HZ)
     camera_scale: float = .5
     episode_length_s: float = 25.
@@ -52,6 +54,7 @@ class H3Environment(DexBenchSceneEnvironmentBase, ArenaEnvironmentFactory[H3Envi
     anchor_facing_targets_xy = {'A_h3': (3.55, 0.)}
     default_anchor = 'A_h3'
     replay_hidden_prim_patterns = (r'^GroundPlane$',)
+    legacy_values = {'h3_inputs_dir': {H3_INPUTS_DIR: H3_STARTS_DIR}}
     object_axes = {'extract_utensil': H3_OBJECT_AXIS}
 
     def build(self, cfg):
@@ -59,6 +62,7 @@ class H3Environment(DexBenchSceneEnvironmentBase, ArenaEnvironmentFactory[H3Envi
             raise ValueError('H3 uses a saved extraction state; start-pose/base jitter overrides are not supported')
         if cfg.arm_mode != 'dual_arm' or cfg.mimic:
             raise ValueError('H3 requires dual-arm joint control; Mimic integration is not yet provided')
+        cfg = self.with_current_values(cfg)
         path, digest = cfg.runtime_bundle, cfg.runtime_bundle_sha256
         if not path:
             key = cfg.h3_object or H3_OBJECT_AXIS.default
@@ -78,7 +82,15 @@ class H3Environment(DexBenchSceneEnvironmentBase, ArenaEnvironmentFactory[H3Envi
                                      'head_1': math.radians(cfg.head_pitch_deg)}
         if not all(math.isfinite(v) for v in self.head_joint_positions.values()):
             raise ValueError('H3 head gaze must be finite')
-        return super().build(cfg)
+        from dexbench_arena.embodiments.recorder_terms import with_declared_recorder_term
+        from dexbench_arena.tasks.extract_utensil import RobotLinksRecorderCfg
+
+        environment = super().build(cfg)
+        environment.env_cfg_callback = with_declared_recorder_term(
+            environment.env_cfg_callback, "record_robot_links",
+            RobotLinksRecorderCfg(reference_body=environment.embodiment.support_grasp_reference_body),
+        )
+        return environment
 
     def embodiment_constructor_kwargs(self, cfg):
         return dict(super().embodiment_constructor_kwargs(cfg), support_hand_mode='init_q',
@@ -144,7 +156,7 @@ class H3Environment(DexBenchSceneEnvironmentBase, ArenaEnvironmentFactory[H3Envi
         parser.add_argument('--runtime_bundle', default='')
         parser.add_argument('--runtime_bundle_sha256', default='')
         parser.add_argument('--h3_object', choices=H3_OBJECT_AXIS.keys(), default='')
-        parser.add_argument('--h3_inputs_dir', default=H3_INPUTS_DIR)
+        parser.add_argument('--h3_inputs_dir', default=H3_STARTS_DIR)
         parser.add_argument('--head_yaw_deg', type=float, default=5.)
         parser.add_argument('--head_pitch_deg', type=float, default=45.)
         parser.add_argument('--h3_drive_profile', choices=('collection_v1', 'main_default'), default='collection_v1')

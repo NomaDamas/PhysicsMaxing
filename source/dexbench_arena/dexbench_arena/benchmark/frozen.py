@@ -24,10 +24,11 @@ def digest_and_count(path: str | Path) -> tuple[str, int]:
 
 
 INPUTS_PIN = PINNED_DIR / "inputs.json"
-"""The start-state sets the cells read beside their rows (DB-R1's evaluation layouts, DB-M5's piles):
+"""The start-state sets the cells read beside their rows (DB-R1's evaluation layouts, DB-M5's piles, DB-H3's saved
+in-hand starts):
 ``{directory: {"files", "sha256"}}`` by :func:`tree_digest`, each directory as the cells name it, under
 ``outputs/db_conditions/``. The rows bind each set already (a DB-R1 row's ``task_object.fit.layouts_sha256``, a
-DB-M5 row's ``parts_bin_clutter_set_sha256``), but only once a build reads it; this pin lets ``download_datasets.sh
+DB-M5 row's ``parts_bin_clutter_set_sha256``, a DB-H3 row's ``runtime_bundle_sha256``), but only once a build reads it; this pin lets ``download_datasets.sh
 --eval-conditions`` refuse a revision that lacks a set, or holds another, before anything is installed. Not named
 ``db_*.json``, so nothing that reads every frozen set takes it for one."""
 

@@ -10,8 +10,9 @@ from dexbench_arena.tasks.h3_objects import read_h3_runtime_bundle
 from dexbench_arena.tasks.h3_start_state import validate_grasp_start
 
 
-def load_h3_runtime_bundle(path, digest):
-    bundle = read_h3_runtime_bundle(path, digest)
+def load_h3_runtime_bundle(path, digest, *, verify_assets=True):
+    """The bundle (``read_h3_runtime_bundle``) with each saved start parsed and validated as ``loaded_starts``."""
+    bundle = read_h3_runtime_bundle(path, digest, verify_assets=verify_assets)
     names = [a['object_name'] for a in bundle['assets']]
     starts = {}
     for row in bundle['starts']:

@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import MISSING
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -28,10 +30,15 @@ from dexbench_arena.assets.e2_logistics_cell import E2_L4_PARCELS_BY_NAME, polyb
 from dexbench_arena.assets.polybag.polybag_object_cfg import PolybagObjectCfg, PolybagVisualCfg
 from dexbench_arena.assets.polybag.template import load_cfg_template, polybag_particle_masses
 from dexbench_arena.contact_materials import HandContactMaterialCfg
-from dexbench_arena.layouts.e2_logistics_l4_layout import AXIS_BY_NAME, EPISODE_LENGTH_S
+from dexbench_arena.layouts.e2_logistics_l4_layout import (
+    AXIS_BY_NAME, EPISODE_LENGTH_S, L4_BELT_TOP_Z_M, L4_BELT_X_RANGE_M, L4_BELT_Y_RANGE_M,
+    L4_PLATE_SPOT_XY_M, L4_PLATE_TOP_Z_M, L4_PLATE_X_RANGE_M, L4_PLATE_Y_RANGE_M,
+    MAX_BARCODE_ANGLE_DEG, SETTLE_EPS_M,
+)
 from dexbench_arena.evaluation.replay_guards import deterministic_reset
 from dexbench_arena.tasks.parcel_relay import DELIVERED, FAILED, PENDING, ParcelRelay
-from dexbench_arena.tasks.task_termination import task_termination_cfg
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M
+from dexbench_arena.tasks.task_termination import placement_progress, task_termination_cfg
 
 
 VERDICT_WORDS = {DELIVERED: "ok", FAILED: "FAILED", PENDING: "not put down"}
@@ -96,9 +103,12 @@ class relay_parcels(ManagerTermBase):
             if parcel.is_polybag:
                 self._env.scene[parcel.entity_name].write_active_to_sim_index(False, env_ids)
 
-    def _geometry(self, env, parcel: L4Parcel) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """(max x, lowest z, centre y, barcode-up cosine) of one parcel in every environment, environment frame: a
-        box's from its collider's corners, a bag's from its particles."""
+    def _geometry(
+        self, env, parcel: L4Parcel
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return max x, lowest z, centre y, barcode-up cosine and min x per lane, in the environment frame.
+        Box geometry uses the collider's corners and bag geometry uses its particles.
+        """
         origins = env.scene.env_origins
         asset = env.scene[parcel.entity_name]
         axis = torch.tensor(parcel.barcode_axis, dtype=torch.float32, device=env.device)
@@ -113,8 +123,8 @@ class relay_parcels(ManagerTermBase):
             n, k = len(pos), len(corners)
             points = quat_apply(quat[:, None, :].expand(n, k, 4), corners[None].expand(n, k, 3)) + pos[:, None, :]
             barcode = quat_apply(quat, axis[None].expand(n, 3))
-        return (points[..., 0].max(dim=1).values, points[..., 2].min(dim=1).values, points[..., 1].mean(dim=1),
-                barcode[:, 2])
+        min_x, max_x = torch.aminmax(points[..., 0], dim=1)
+        return max_x, points[..., 2].min(dim=1).values, points[..., 1].mean(dim=1), barcode[:, 2], min_x
 
     def _report(
         self, judged: torch.Tensor, now: torch.Tensor, parcels: list[L4Parcel], end_on_parcel_failure: bool
@@ -149,7 +159,7 @@ class relay_parcels(ManagerTermBase):
     def __call__(
         self, env, env_ids, parcels: list[L4Parcel], belt_speed_m_s: float, end_on_parcel_failure: bool
     ) -> None:
-        geometry = [self._geometry(env, parcel) for parcel in parcels]
+        geometry = [self._geometry(env, parcel)[:4] for parcel in parcels]
         max_x, bottom_z, centre_y, barcode_up = (torch.stack(values, dim=1) for values in zip(*geometry))
         now = env.episode_length_buf.to(torch.float32) * env.step_dt
         judged, stage = self.relay.advance(now, max_x, bottom_z, centre_y, barcode_up)
@@ -178,6 +188,28 @@ def relay_term(env) -> relay_parcels:
 def all_parcels_delivered(env) -> torch.Tensor:
     """Success: every parcel of the episode delivered barcode-up."""
     return relay_term(env).relay.delivered.all(dim=1)
+
+
+def active_parcel_stage(env, parcel_index: int, stage: str) -> torch.Tensor:
+    """Judge the same box corners or bag particles as the relay, only while this parcel is out."""
+    term = relay_term(env)
+    active = term.relay.active[:, parcel_index]
+    if not active.any():
+        return active
+    leading_x, bottom, y, barcode_up, trailing_x = term._geometry(env, term.parcels[parcel_index])
+    above_belt = (bottom >= L4_BELT_TOP_Z_M - SETTLE_EPS_M) & (trailing_x <= L4_BELT_X_RANGE_M[1])
+    if stage == "work_area":
+        lifted = bottom >= L4_PLATE_TOP_Z_M + GRASP_HEIGHT_GAIN_M
+        pushed = (above_belt & (leading_x >= L4_PLATE_SPOT_XY_M[0])
+                  & (y >= L4_PLATE_Y_RANGE_M[0]) & (y <= L4_PLATE_Y_RANGE_M[1]))
+        return active & (lifted | pushed)
+    over_outfeed = (above_belt & (leading_x >= L4_PLATE_X_RANGE_M[1])
+                    & (y >= L4_BELT_Y_RANGE_M[0]) & (y <= L4_BELT_Y_RANGE_M[1]))
+    return active & over_outfeed & (barcode_up >= math.cos(math.radians(MAX_BARCODE_ANGLE_DEG)))
+
+
+def parcel_delivered(env, parcel_index: int) -> torch.Tensor:
+    return relay_term(env).relay.delivered[:, parcel_index]
 
 
 def relay_finished(env) -> torch.Tensor:
@@ -348,7 +380,18 @@ class DexBenchDeliverParcelsBarcodeUpTask(TaskBase):
         return self.scene_cfg
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit_criteria=[
+                placement_progress(
+                    f"parcel_{i}",
+                    [partial(active_parcel_stage, parcel_index=i, stage="work_area"),
+                     partial(active_parcel_stage, parcel_index=i, stage="barcode_up_over_outfeed")],
+                    partial(parcel_delivered, parcel_index=i),
+                )
+                for i in range(len(self.parcels))
+            ],
+        )
 
     def get_events_cfg(self) -> Any:
         return self.events_cfg

@@ -97,7 +97,7 @@ RENDER_VARIABLES = ("DEXBENCH_RENDER_INTERVAL", "DEXBENCH_DLSS_MODE")
 a benchmark run refuses to start with either set."""
 LAUNCHER_HOOK_VARIABLES = ("DEXBENCH_WATER", "DEXBENCH_HIDE_PRIMS", "DEXBENCH_RENDER_TRANSLUCENCY",
                            "DEXBENCH_RENDER_REFLECTIONS", "DEXBENCH_RECORD_EXPORT_ON_RESET")
-"""The teleop and recording hooks of the launcher (``_dexbench_arena_script``): the teleop water, prims hidden after
+"""The teleop and recording hooks of the launcher (``dexbench_arena.script_launcher``): the teleop water, prims hidden after
 reset, RTX translucency and reflections, and a take exported at every operator reset. None is a cell's setting: a task
 that needs water owns it (DB-H2's ``lift_and_pour``), and a pour scene's glass renders through its environment's
 ``POUR_RENDER_SETTINGS``. An evaluation refuses each, and every ``DEXBENCH_WATER_*`` (:func:`launcher_hook_variables`)."""

@@ -258,21 +258,7 @@ class DexBenchPlaceInSlotTask(TaskBase):
                 min_up_alignment=self._min_up_alignment,
                 velocity_threshold_m_s=self._velocity_threshold_m_s,
             ),
-            partial(
-                db_r3_placed,
-                object_cfg=object_cfg,
-                object_center_offset_xyz=self._object_center_offset_xyz,
-                slot_center_xy=self._slot_center_xy,
-                slot_center_halfsize_xy=self._slot_center_halfsize_xy,
-                shelf_top_z_m=self._shelf_top_z_m,
-                center_height_range_m=self._center_height_range_m,
-                object_local_up_xyz=self._object_local_up_xyz,
-                min_up_alignment=self._min_up_alignment,
-                velocity_threshold_m_s=self._velocity_threshold_m_s,
-                hold_key="db_r3_partial_credit",
-                publish_status=False,
-                **self._release,
-            ),
+            self.termination_cfg.success,
         ]
 
     def get_metrics(self) -> list[MetricBase]:

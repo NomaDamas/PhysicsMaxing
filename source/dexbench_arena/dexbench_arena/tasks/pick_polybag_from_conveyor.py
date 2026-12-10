@@ -7,10 +7,12 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import MISSING, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import h5py
+import torch
 
 from isaaclab.envs.common import ViewerCfg
 from isaaclab.managers import EventTermCfg, TerminationTermCfg
@@ -24,6 +26,7 @@ from dexbench_arena.assets.polybag.polybag_object_cfg import PolybagObjectCfg, P
 from dexbench_arena.assets.polybag.template import TET_MATERIAL_FIELDS, load_cfg_template
 from dexbench_arena.contact_materials import HandContactMaterialCfg
 from dexbench_arena.tasks.polybag_stream import (
+    IN_PLAY,
     PolybagStream,
     StreamItem,
     l1_stream,
@@ -37,9 +40,38 @@ from dexbench_arena.tasks.polybag_stream_record import (
     reused_seed_refusal,
 )
 from dexbench_arena.tasks.recording_hooks import DexBenchRecordingTask
-from dexbench_arena.tasks.task_termination import task_termination_cfg
+from dexbench_arena.tasks.task_termination import placement_progress, task_termination_cfg
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M
 
 IDENTITY_XYZW = (0.0, 0.0, 0.0, 1.0)
+
+
+def bag_in_play_stage(env, ordinal: int, stage: str):
+    """Evaluate the released bag at this position in each environment's drawn stream."""
+    stream = l1_stream(env)
+    times = stream.planned_release_t[:, stream.bags].masked_fill(~stream.used[:, stream.bags], float("inf"))
+    selected = times.argsort(dim=1, stable=True)[:, ordinal - 1]
+    eligible = ~stream.failed()
+    result = torch.zeros_like(eligible)
+    for pool_index, k in enumerate(stream.bags):
+        active = (eligible & (selected == pool_index) & stream.used[:, k]
+                  & stream.released[:, k] & (stream.state[:, k] == IN_PLAY))
+        if not active.any():
+            continue
+        item = stream.items[k]
+        points = env.scene[item.entity].data.particle_pos_w.torch - env.scene.env_origins[:, None, :]
+        if stage == "lifted":
+            reached = points[..., 2].amin(dim=1) >= stream.cfg.params["belt_top_z"] + GRASP_HEIGHT_GAIN_M
+        else:
+            center = points.mean(dim=1)
+            lo, hi = stream.tote_lo[item.target_tote], stream.tote_hi[item.target_tote]
+            reached = ((center[:, :2] >= lo[:2]) & (center[:, :2] <= hi[:2])).all(dim=1) & (center[:, 2] >= hi[2])
+        result |= active & reached
+    return result
+
+
+def bag_accepted_in_order(env, ordinal: int):
+    return l1_stream(env).bags_placed_in_order() >= ordinal
 
 
 @dataclass(frozen=True)
@@ -171,7 +203,22 @@ class DexBenchPickPolybagFromConveyorTask(DexBenchRecordingTask):
         return self.scene_cfg
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        stream = self.events_cfg.l1_stream.params
+        if stream.get("mode") == "continuous":
+            return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        count = stream.get("headline_bags") or stream.get("episode_bags") or sum(i.kind == "bag" for i in stream["items"])
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit_criteria=[
+                placement_progress(
+                    f"bag_{i}",
+                    [partial(bag_in_play_stage, ordinal=i, stage="lifted"),
+                     partial(bag_in_play_stage, ordinal=i, stage="over_tote")],
+                    self.termination_cfg.success if i == count else partial(bag_accepted_in_order, ordinal=i),
+                )
+                for i in range(1, count + 1)
+            ],
+        )
 
     def get_viewer_cfg(self) -> ViewerCfg:
         if self.viewer_eye_lookat is None:

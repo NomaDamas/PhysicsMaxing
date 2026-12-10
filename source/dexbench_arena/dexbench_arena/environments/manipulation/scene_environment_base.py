@@ -619,14 +619,20 @@ class DexBenchSceneEnvironmentBase(ExampleEnvironmentBase):
         environment.dexbench_settings.output_base_dir = getattr(args_cli, "output_base_dir", None)
         return environment
 
+    @classmethod
+    def with_current_values(cls, cfg: DexBenchEnvironmentCfg) -> DexBenchEnvironmentCfg:
+        """``cfg`` with every value :attr:`legacy_values` renames replaced by the current one (what :meth:`build`
+        builds and records); an override of :meth:`build` that reads such a field before calling it reads it here."""
+        renamed = {field: values[getattr(cfg, field)] for field, values in cls.legacy_values.items()
+                   if getattr(cfg, field, None) in values}
+        return dataclasses.replace(cfg, **renamed) if renamed else cfg
+
     def build(self, cfg: DexBenchEnvironmentCfg) -> IsaacLabArenaEnvironment:
         """Construct the environment from its typed config (Arena's typed path, and the command line's through :meth:`get_env`)."""
         from isaaclab_arena.environments.isaaclab_arena_environment import IsaacLabArenaEnvironment
         from isaaclab_arena.recording.episode_recorder_manager import EpisodeRecorderTermCfg
 
-        renamed = {field: values[getattr(cfg, field)] for field, values in type(self).legacy_values.items()
-                   if getattr(cfg, field, None) in values}
-        cfg = dataclasses.replace(cfg, **renamed) if renamed else cfg
+        cfg = self.with_current_values(cfg)
         embodiment, teleop_device = self._build_embodiment(cfg)
         scene = self.build_scene(cfg)
         require_local_assets(scene, embodiment, environment_name=self.name)

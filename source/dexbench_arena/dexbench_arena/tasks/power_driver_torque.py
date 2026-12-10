@@ -130,14 +130,27 @@ class ContactTorqueFastening(ManagerTermBase):
         self.motor_contact = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
         self.motor_target_speed_rad_s = torch.zeros_like(self.spindle_angle_rad)
 
+    def _active_screw_joints(self):
+        """Read rotation (rad) and thread travel (m) from this physics step, per lane and active bolt."""
+        angles, travel = [], []
+        for i, (turn_id, slide_id, _) in self.screw_ids.items():
+            joints = self.bolts[i].data.joint_pos.torch
+            angles.append(joints[:, turn_id])
+            travel.append(joints[:, slide_id])
+        return torch.stack(angles, dim=1), torch.stack(travel, dim=1)
+
+    def any_active_bolt_turned(self, min_turns):
+        angles, _ = self._active_screw_joints()
+        return (torch.isfinite(angles) & (angles >= math.tau * min_turns)).any(dim=1)
+
+    @property
+    def active_bolts_seated(self):
+        return self.model.joints_seated(*self._active_screw_joints())
+
     @property
     def success(self):
         """Require seated joints both before and after the latest physics step."""
-        success = self.model.success.clone()
-        for i, (turn_id, slide_id, _) in self.screw_ids.items():
-            joints = self.bolts[i].data.joint_pos.torch
-            success &= self.model.joints_seated(joints[:, turn_id], joints[:, slide_id])
-        return success
+        return self.model.success & self.active_bolts_seated.all(dim=1)
 
     def reset(self, env_ids=None):
         ids = slice(None) if env_ids is None else env_ids

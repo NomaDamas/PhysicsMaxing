@@ -18,7 +18,13 @@ H3_PACKAGES = _DECLARATION['packages']
 """Asset id -> its package's main USD (relative to assets/) and the digest of the wrapper layer
 DB-H3 loaded before the package moved into the pool (``source_sha256``)."""
 H3_INPUTS_DIR = 'outputs/db_h3_inputs'
+"""The directory the offline row writer reads. Rows and results recorded before the start set name it, and a build
+given it reads ``H3_STARTS_DIR`` instead (``H3Environment.legacy_values``)."""
 H3_INPUTS_FORMAT = 'dexbench_h3_inputs_v2'
+H3_STARTS_DIR = 'outputs/db_conditions/db_h3_starts'
+"""The start-state set a build reads and the frozen rows name, installed with the rows by
+``download_datasets.sh --eval-conditions``: runtime bundles and saved states under a manifest of their digests."""
+H3_STARTS_FORMAT = 'dexbench_h3_starts_v1'
 H3_RUNTIME_FORMAT = 'dexbench_h3_runtime_v2'
 H3_GA_PROTOCOL = 'held_out_objects_unseen_geometry_dependent_grasps_v1'
 
@@ -129,13 +135,17 @@ H3_OBJECT_AXIS = ObjectAxis(
 )
 
 
-def resolve_h3_bundle(object_key, root):
-    """Resolve a declared bundle from its package manifest, refusing unknown objects."""
+def resolve_h3_bundle(object_key, root, *, manifest_format=H3_STARTS_FORMAT):
+    """``(path, sha256)`` of an object's bundle from the manifest in ``root``, refusing unknown objects."""
     H3_OBJECT_AXIS.get(object_key)
     root = Path(root)
-    manifest = json.loads((root / 'manifest.json').read_text())
-    if manifest.get('format') != H3_INPUTS_FORMAT:
-        raise ValueError(f'Expected {H3_INPUTS_FORMAT} input manifest in {root}; reinstall the H3 inputs '
-                         'with scripts/download_datasets.sh --eval-conditions')
+    hint = ('; install the H3 starts with scripts/download_datasets.sh --eval-conditions'
+            if manifest_format == H3_STARTS_FORMAT else '')
+    try:
+        manifest = json.loads((root / 'manifest.json').read_text())
+    except FileNotFoundError:
+        raise FileNotFoundError(f'No manifest.json in {root}{hint}') from None
+    if manifest.get('format') != manifest_format:
+        raise ValueError(f'Expected a {manifest_format} manifest in {root}{hint}')
     entry = manifest['bundles'][object_key]
     return str(root / entry['path']), entry['sha256']

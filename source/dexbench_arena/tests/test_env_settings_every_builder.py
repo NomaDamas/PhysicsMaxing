@@ -128,6 +128,35 @@ def test_physx_is_refused_on_the_cli_and_the_typed_path(restore_builder):
         _compose(ArenaEnvBuilder(environment, ArenaEnvBuilderCfg(presets="physx")))
 
 
+@pytest.mark.parametrize("environment, settings, term_name, recorder_class", [
+    ("dexbench_hotel_fb_e4_pour_environment", {"task": "lift_and_pour", "anchor": "A_h2"},
+     "record_pour_water", "PourWaterRecorder"),
+    ("dexbench_hotel_fb_e4_pour_environment", {"task": "lift_and_pour", "anchor": "A_h2", "record_settle": True},
+     "record_pour_water", None),
+    ("dexbench_hotel_fb_e4_h3_environment", {"h3_object": "train_01_fork"},
+     "record_robot_links", "RobotLinksRecorder"),
+], ids=["h2-pour", "h2-dry-settle", "h3-extraction"])
+def test_task_recorders_in_demo_and_evaluation_builds(restore_builder, environment, settings, term_name, recorder_class):
+    from isaaclab_arena.assets.registries import EnvironmentRegistry
+    from isaaclab_arena.environments.arena_env_builder import ArenaEnvBuilder
+    from isaaclab_arena.environments.arena_env_builder_cfg import ArenaEnvBuilderCfg
+
+    from dexbench_arena.cli import ensure_dexbench_environments_registered
+
+    ensure_dexbench_environments_registered()
+    registry = EnvironmentRegistry()
+    factory = registry.get_component_by_name(environment)
+    config_type = registry.get_environment_cfg_type(factory)
+    for record_dataset in (False, True):
+        config = config_type(embodiment="dexbench_rby1_wuji2_joint", arm_mode="dual_arm",
+                             record_dataset=record_dataset, **settings)
+        cfg = _compose(ArenaEnvBuilder(factory().build(config), ArenaEnvBuilderCfg(presets="newton")))
+        for recorder, expected in ((cfg.demo_recorder_config, recorder_class),
+                                   (cfg.recorders, recorder_class if record_dataset else None)):
+            term = getattr(recorder, term_name, None)
+            assert (term.class_type.__name__ if term is not None else None) == expected
+
+
 def test_run_episode_length_reaches_the_env_cfg_through_the_task():
     from isaaclab_arena.cli.isaaclab_arena_cli import arena_env_builder_cfg_from_argparse
     from isaaclab_arena.environments.arena_env_builder import ArenaEnvBuilder

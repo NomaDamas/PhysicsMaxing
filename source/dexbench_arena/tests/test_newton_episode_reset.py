@@ -3,7 +3,6 @@
 """One episode lifetime on Newton: the model survives episodes, saved state reaches MuJoCo."""
 
 import json
-from pathlib import Path
 import runpy
 import sys
 from types import SimpleNamespace
@@ -11,10 +10,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from dexbench_arena import PACKAGE_DIR
+
 from dexbench_arena.assets import newton_episode_reset as lifetime
 from dexbench_arena.embodiments.common.mimic_boundaries import ReplaysSubtaskBoundaries
-
-SCRIPTS = Path(__file__).resolve().parents[3] / "scripts/imitation_learning"
 
 
 def _newton_env():
@@ -122,7 +121,6 @@ def test_annotation_starts_episodes_like_rerecord(tmp_path, monkeypatch):
     before every episode and has no flag for it. Every DexBench environment runs on
     Newton, so the wrapper drops it without reading the backend."""
     h5py = pytest.importorskip("h5py")
-    monkeypatch.syspath_prepend(str(SCRIPTS))
 
     joints = ["torso_0", "head_0", "left_arm_0", "wheel_fl"]
     recording = tmp_path / "demos.hdf5"
@@ -150,7 +148,7 @@ def test_annotation_starts_episodes_like_rerecord(tmp_path, monkeypatch):
         reset_to=lambda state, ids, seed=None, is_relative=False: events.append((state, ids, is_relative)),
     )
     monkeypatch.setitem(sys.modules, "gymnasium", SimpleNamespace(make=lambda *a, **kw: SimpleNamespace(unwrapped=env)))
-    helper = runpy.run_path(str(SCRIPTS / "_dexbench_arena_script.py"))
+    helper = runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
     monkeypatch.setitem(helper["_on_env_made"].__globals__, "_after_app_launch", lambda hook: hook())
     helper["_install_annotation_episode_reset"](["--viz", "none", "--input_file", str(recording)])
 
@@ -185,7 +183,6 @@ def test_annotation_of_a_pink_ik_recording_checks_only_its_state_order(tmp_path,
     annotate_demos.py, whose MimicRecorderManagerCfg records no joint targets: nothing to compare
     the action names with, so it annotates; a scrambled state order is still refused."""
     h5py = pytest.importorskip("h5py")
-    monkeypatch.syspath_prepend(str(SCRIPTS))
 
     joints = ["torso_0", "head_0", "left_arm_0", "left_hand_0", "wheel_fl"]
     recording = tmp_path / "r2.hdf5"
@@ -205,7 +202,7 @@ def test_annotation_of_a_pink_ik_recording_checks_only_its_state_order(tmp_path,
         recorder_manager=SimpleNamespace(get_ep_meta=lambda: {}),
     )
     monkeypatch.setitem(sys.modules, "gymnasium", SimpleNamespace(make=lambda *a, **kw: SimpleNamespace(unwrapped=env)))
-    helper = runpy.run_path(str(SCRIPTS / "_dexbench_arena_script.py"))
+    helper = runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
     monkeypatch.setitem(helper["_on_env_made"].__globals__, "_after_app_launch", lambda hook: hook())
     helper["_install_annotation_episode_reset"](["--viz", "none", "--input_file", str(recording)])
     gym = sys.modules["gymnasium"]

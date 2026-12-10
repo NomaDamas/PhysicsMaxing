@@ -21,6 +21,7 @@ TOOL_NAME = "power_driver"
 TOOL_TIP_LOCAL = (0.0, -0.11580302566289902, 0.17578961337858345)
 TOOL_AXIS_LOCAL = (0.0, -1.0, 0.0)
 TOOL_USD = ASSETS_DIR / "object_library/power_drill/power_drill_1.0.0_SimReady/Power_Drill.usd"
+TOOL_COLLISION_BOUNDS = ((-0.036293, -0.116014, -0.000562), (0.036293, 0.115804, 0.206271))
 
 
 def station_seated_heads(offset_y_m: float = 0.0, offset_x_m: float = 0.0, offset_z_m: float = 0.0):

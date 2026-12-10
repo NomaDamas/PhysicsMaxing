@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise camera resolution through the evaluation and recording builders."""
 
-from pathlib import Path
-
 import pytest
 
 
@@ -53,8 +51,7 @@ def test_camera_resolution_reaches_scene_cfg(simulation_app, monkeypatch, tmp_pa
     elif route in ("record_demos", "record_experiment"):
         head = ["--presets", backend] if backend else []
         if route == "record_experiment":
-            monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts/imitation_learning"))
-            from _dexbench_arena_script import _compute_lab_argv, expand_experiment_run
+            from dexbench_arena.script_launcher import _compute_lab_argv, expand_experiment_run
 
             experiment = tmp_path / "camera.yaml"
             experiment.write_text(

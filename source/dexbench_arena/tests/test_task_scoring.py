@@ -59,7 +59,7 @@ TASKS = {
            "--kit_box_empty_compartments", "0,3", "--parts_bin_seed_quantiles", "0.0,0.6"],
     "h1": ["dexbench_hotel_fb_e4_environment", "--task", "stack_plates"],
     "h3": ["dexbench_hotel_fb_e4_h3_environment", "--task", "extract_utensil", "--anchor", "A_h3",
-           "--h3_object", "train_01_fork", "--h3_inputs_dir", str(OUTPUTS / "db_h3_inputs")],
+           "--h3_object", "train_01_fork", "--h3_inputs_dir", str(OUTPUTS / "db_conditions/db_h3_starts")],
 }
 DROPPED = {
     "r1": "fruit_lost", "r2": "target_dropped", "r3": "object_dropped", "l2": "object_dropped",
@@ -209,7 +209,7 @@ def _step(env, policy):
 
 
 @pytest.mark.parametrize("task", TASKS, ids=TASKS.keys())
-def test_success_failure_and_timeout_match_the_tasks_own_terms(task):
+def test_success_failure_and_timeout_match_the_tasks_own_terms(task, monkeypatch):
     from dexbench_arena.cli import get_arena_builder_from_cli, get_dexbench_arena_cli_parser
     from dexbench_arena.policy.hold_pose_policy import HoldPosePolicy, HoldPosePolicyCfg
 
@@ -224,6 +224,16 @@ def test_success_failure_and_timeout_match_the_tasks_own_terms(task):
     env = gym.make(name, cfg=cfg, **kwargs).unwrapped
     try:
         policy = HoldPosePolicy(HoldPosePolicyCfg(hold=HOLD.get(task, "default")))
+        compute = env.termination_manager.compute
+
+        def check_terminal_progress():
+            done = compute()
+            state = env.progress_tracker.get_state()[0]
+            accepted = bool(env.termination_manager.get_term(REFERENCE)[0])
+            assert (state.overall_score == pytest.approx(1.0)) == accepted
+            return done
+
+        monkeypatch.setattr(env.termination_manager, "compute", check_terminal_progress)
         params = reference.params
         hold_steps = math.ceil(float(params.get("hold_time_s", 0.0)) / env.step_dt - 1e-9)
 

@@ -209,13 +209,13 @@ Get the rows on the host, in the checkout:
 The script downloads the rows from
 [`RLWRLD/DexBench-eval`](https://huggingface.co/datasets/RLWRLD/DexBench-eval) at the
 revision that `reproducibility/datasets.lock.json` pins. The same download installs the Retail - Task 1
-layouts and the Manufacturing - Task 5 parts-bin piles under `outputs/db_conditions/`, and Hotel - Task 3's
-runtime inputs in `outputs/db_h3_inputs/`. Hotel - Task 3's utensils are asset packages
+layouts, the Manufacturing - Task 5 parts-bin piles and Hotel - Task 3's saved in-hand starts under
+`outputs/db_conditions/`. Hotel - Task 3's utensils are asset packages
 under `assets/`, not part of this download.
 
 Before the script installs anything in `outputs/`, it checks every row file
-against the frozen sets. It also checks that Hotel - Task 3's inputs give Hotel - Task 3's frozen
-rows. The check needs only `python3`. The script refuses to overwrite a local file
+against the frozen sets, and each start-state set against `benchmark/frozen/inputs.json`.
+The check needs only `python3`. The script refuses to overwrite a local file
 that differs; `--force` replaces it.
 
 ## 5. Serve a policy
@@ -248,10 +248,10 @@ The client in the policy block connects to it.
 | `astra_l0`, `astra_l1_generic`, `astra_l1_shapes` | trial | `VlmGoalPolicy` (`dexbench_arena_vlm_agent`) | OpenAI Responses API | HTTPS |
 
 The `note` of each entry in `models.py` gives the training recipe and how the
-server is started. Two models need code that is not public yet: the `rldx11`
-client imports `rldx.policy.server_client` from RLWRLD/RLDX, and the `pi05`
-server is `scripts/serve_policy.py` of RLWRLD/openpi. The reference checkpoints will be released on Hugging Face
-([Reference checkpoints](Getting_Started.md#reference-checkpoints)). The server-side settings are fixed
+server is started. For `rldx11`, use the public [RLDX-1 v1.1.0 commit](https://github.com/RLWRLD/RLDX-1/tree/021f77618318b96eab3a7de2665a2e7813a1dfca) for both the
+server and the simulator client. This release served the GA checkpoint on the frozen Retail - Task 2 Train row. Put that checkout on the simulator's `PYTHONPATH`
+so it can import `rldx.serving.server.PolicyClient`. The `pi05` server uses
+`scripts/serve_policy.py` from the private RLWRLD/openpi repository. See [Reference checkpoints](Getting_Started.md#reference-checkpoints) for the GR00T and RLDX checkpoint revisions, manifest checks and server commands. The server-side settings are fixed
 per model, the same for every cell:
 
 - `gr00t`: 4 denoising steps; the client area-resizes each image to 320×180.

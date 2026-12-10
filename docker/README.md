@@ -47,6 +47,8 @@ does not validate task success or replay compatibility.
 
 ## Run
 
+For official leaderboard runs, use the [submission launch](#start-a-leaderboard-submission) below.
+
 The example uses the image's source, mounts the assets read-only and keeps the
 generated output owned by the host user. Its separate home mount supplies the
 directory that the entrypoint needs and keeps the user caches. Restore the asset
@@ -89,6 +91,26 @@ Open two container shells with the run command above. In each command, before
 `--name dexbench-cloudxr` and the second `--name dexbench-simulation`.
 Both use the same host UID and GID. Open the necessary firewall ports on the host:
 49100/tcp (signaling), 47998/udp (media) and, in HTTPS proxy mode, 48322/tcp.
+
+The simulator's **Start AR** control uses the host desktop. On a Linux X11 or
+XWayland desktop, prepare the display cookie in the terminal that starts the
+simulation container:
+
+```bash
+dexbench_xauth=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$dexbench_xauth" nmerge -
+test -s "$dexbench_xauth"
+```
+
+Add these arguments before the image name in that terminal's run command:
+
+```bash
+-e DISPLAY -e XAUTHORITY=/tmp/dexbench-xauth \
+--mount "type=bind,src=$dexbench_xauth,dst=/tmp/dexbench-xauth,readonly" \
+--mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix,readonly
+```
+
+After closing the simulator container, delete its cookie with `rm "$dexbench_xauth"`.
 
 In the first shell, start the server after you accept its applicable EULA. The
 image contains the CloudXR profile, so the profile needs no mount:
@@ -197,6 +219,68 @@ upstream's Python 3.10 environment for the model server and training, and check 
 actual checkpoint separately before benchmark evaluation. The optional client
 changes this container's packages: run the GPU smoke checks again after you
 install it. The default image recipe does not install it.
+
+## Start a leaderboard submission
+
+Build and verify the image from a clean, standalone Git clone of the release you
+will submit against. The evaluator reads the commit and clean state from the
+clone’s `.git` directory. From the root of that same clone, download the complete
+asset snapshot and frozen evaluation inputs, then open a participant shell.
+
+```bash
+./scripts/download_assets.sh
+./scripts/download_datasets.sh --eval-conditions
+mkdir -p "$HOME/.cache/dexbench_arena/external/home"
+
+docker run --rm -it --gpus device=0 --network host --shm-size=4g \
+  --workdir /participant/DexBench \
+  -e ACCEPT_EULA=Y -e NVIDIA_DRIVER_CAPABILITIES=all \
+  -e DOCKER_RUN_USER_NAME="$(id -un)" -e DOCKER_RUN_USER_ID="$(id -u)" \
+  -e DOCKER_RUN_GROUP_NAME="$(id -gn)" -e DOCKER_RUN_GROUP_ID="$(id -g)" \
+  --mount "type=bind,src=$HOME/.cache/dexbench_arena/external/home,dst=/home/$(id -un)" \
+  --mount "type=bind,src=$PWD,dst=/participant/DexBench,readonly" \
+  --mount "type=bind,src=$PWD/assets,dst=/participant/DexBench/assets,readonly" \
+  --mount "type=bind,src=$PWD/outputs,dst=/participant/DexBench/outputs" \
+  --mount "type=bind,src=$PWD/outputs/db_conditions,dst=/participant/DexBench/outputs/db_conditions,readonly" \
+  dexbench_arena:external
+```
+
+The separate checkout path lets the image entrypoint initialize its own workspace.
+Set the import paths **inside the container shell**, after the entrypoint switches
+to your user.
+
+```bash
+cd /participant/DexBench
+export DEXBENCH_ARENA_PATH="$PWD"
+export PYTHONPATH="$PWD/source/dexbench_arena:$PWD/source/dexbench_policy_server:/workspaces/isaaclab_arena"
+```
+
+For GR00T, install the [optional client](#optional-gr00t-remote-policy-client) in
+this shell. Set `REPO`, `REV` and `DIGEST` here to the repository, full revision
+and manifest SHA-256 of the [checkpoint you verified](../docs/Getting_Started.md#reference-checkpoints).
+Check one frozen R2 Train row before starting the simulator or policy server.
+
+```bash
+cell=(--task r2 --cell train --version v1 --model gr00t --submission
+      --checkpoint "${REPO:?Set REPO}@${REV:?Set REV}" --checkpoint-sha256 "${DIGEST:?Set DIGEST}")
+/isaac-sim/python.sh scripts/evaluation/run_benchmark_cell.py "${cell[@]}" \
+  --slices '{"tc1_mf3":[0,1]}' --prepare_only --output outputs/preflight/r2
+```
+
+For the recorded run, start the server with those weights and generate the GR00T
+joint contract in this container as described in the [policy setup](../docs/Eval_Protocol.md#5-serve-a-policy).
+Use a fresh directory for the full cell. After it finishes, inventory its
+trajectories and camera videos.
+
+```bash
+run=outputs/submission/runs/r2/train
+/isaac-sim/python.sh scripts/evaluation/run_benchmark_cell.py "${cell[@]}" \
+  --output "$run" -- --device cuda:0 --viz none
+/isaac-sim/python.sh scripts/evaluation/validate_leaderboard_submission.py inventory --run "$run"
+```
+
+The [submission guide](../docs/Leaderboard_Submission.md#run-package-and-validate)
+covers the remaining cells, model identity, bundle layout and full validation.
 
 ## Licenses
 

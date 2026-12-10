@@ -16,6 +16,7 @@ from isaaclab_arena.policy.policy_base import PolicyBase
 
 from dexbench_arena.policy.policy_rate import PolicyRateCfg
 from dexbench_arena.policy.remote_joint_policy import SCHEDULERS, RemoteJointPolicy, Transport, server_reachable
+from dexbench_arena_rldx.policy import native_serving
 from dexbench_arena_rldx.policy.rby1_wuji_joint_adapter import RldxRby1WujiJointCodec
 
 
@@ -92,10 +93,10 @@ class RldxZmqTransport(Transport):
 
     def __init__(self, config: RldxRemotePolicyCfg, client: Any | None = None):
         if client is None:
-            from rldx.policy.server_client import PolicyClient
-
-            client = PolicyClient(host=config.remote_host, port=config.remote_port,
-                                  api_token=config.remote_api_token, strict=False)
+            serving, client_options = native_serving()
+            client = serving.PolicyClient(
+                host=config.remote_host, port=config.remote_port, api_token=config.remote_api_token, **client_options
+            )
             if not server_reachable(client, client.timeout_ms):
                 raise ConnectionError(
                     f"Cannot reach the RLDX server at {config.remote_host}:{config.remote_port} within "

@@ -4,7 +4,6 @@ stand-in simulators (``driver_stub``) and a GPU memory reading the test sets."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import signal
@@ -20,12 +19,6 @@ pytest.importorskip("isaaclab_arena.evaluation.arena_experiment_result", reason=
 from eval_launch import launch, smoke  # noqa: E402
 
 HOOK = "eval_launch.tests.driver_stub.setup"
-
-
-@pytest.fixture(params=["local", pytest.param("ray", marks=pytest.mark.skipif(
-    importlib.util.find_spec("ray") is None, reason="the Ray executor needs Ray (ray==2.58.1)"))])
-def kind(request):
-    return request.param
 
 
 def _config(tmp_path, port_base, kind="local"):

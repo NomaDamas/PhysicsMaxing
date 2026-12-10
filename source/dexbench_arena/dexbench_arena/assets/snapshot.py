@@ -11,8 +11,8 @@ import re
 from pathlib import Path
 
 ASSETS_LOCK = "reproducibility/assets.lock.json"
-"""Where a checkout that downloads its assets pins them: ``repo_id`` (the dataset), ``revision`` (its commit) and
-``source_assets_tree`` (the ``assets/`` tree that commit was uploaded from)."""
+"""Pins for a downloaded checkout include ``repo_id`` (dataset), ``revision`` (dataset commit),
+``source_assets_tree`` (the source ``assets/`` tree) and ``receipt_sha256`` (the exact receipt bytes)."""
 
 RECEIPT = "asset-upload-manifest.json"
 """The snapshot's receipt, at the dataset's root (``assets/`` after the download)."""
@@ -70,13 +70,56 @@ def restore_command(root: str | Path, include: str | None = None) -> str:
     return f'git lfs pull --include="assets/{include or "**"}" --exclude=""'
 
 
-def read_receipt(assets_dir: str | Path) -> dict | None:
-    """The receipt of the snapshot in ``assets_dir``, or None when there is none or it is not JSON."""
+def _validate_receipt_location(assets: Path) -> None:
+    if assets.is_symlink():
+        raise ValueError("assets/ is a symbolic link. Place the snapshot in a real assets/ directory "
+                         "or bind-mount its directory at assets/.")
+    if (assets / RECEIPT).is_symlink():
+        raise ValueError(f"assets/{RECEIPT} is a symbolic link. Replace it with the receipt from the pinned snapshot.")
+
+
+def validate_download_directory(assets: Path) -> None:
+    """hf writes both the receipt and local cache state before it downloads any payload."""
+    cache = assets / DOWNLOAD_STATE
+    _validate_receipt_location(assets)
+    if cache.is_symlink():
+        raise ValueError(f"download cache is a symbolic link: {cache}")
+    for path in cache.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"download cache contains a symbolic link: {path}")
+
+
+class ReceiptDownloadRequired(ValueError):
+    """The local receipt is missing, unreadable or differs from the bytes pinned by the lock."""
+
+
+def read_receipt(assets_dir: str | Path, lock: dict) -> dict:
+    """Read the exact receipt bytes pinned by the checkout before using their file records."""
+    root = Path(assets_dir)
+    _validate_receipt_location(root)
     try:
-        receipt = json.loads((Path(assets_dir) / RECEIPT).read_text())
-    except (OSError, json.JSONDecodeError):
-        return None
-    return receipt if isinstance(receipt, dict) else None
+        data = (root / RECEIPT).read_bytes()
+    except OSError as error:
+        raise ReceiptDownloadRequired(f"assets/{RECEIPT} is missing or unreadable: the download did not finish") from error
+    if not lock.get("receipt_sha256"):
+        raise ValueError(f"{ASSETS_LOCK} has no receipt_sha256 for this snapshot")
+    if hashlib.sha256(data).hexdigest() != lock["receipt_sha256"]:
+        raise ReceiptDownloadRequired(f"assets/{RECEIPT}: SHA-256 differs from the checkout's lock")
+    receipt = json.loads(data)
+    if not isinstance(receipt, dict) or not isinstance(receipt.get("files"), list):
+        raise ValueError(f"assets/{RECEIPT} must contain a files list")
+    resolved_root = root.resolve()
+    for entry in receipt["files"]:
+        name = entry["path"]
+        relative = Path(name)
+        if (not relative.parts or relative.is_absolute() or ".." in relative.parts
+                or relative.as_posix() != name or relative.parts[0] in {DOWNLOAD_STATE, RECEIPT}):
+            raise ValueError(f"invalid asset path in {RECEIPT}: {name!r}")
+        path = root / relative
+        if path.resolve() != resolved_root / relative:
+            raise ValueError(f"asset path contains a symbolic link: {name}. Replace the link with the snapshot file "
+                             "or directory at that path.")
+    return receipt
 
 
 def _sha256(path: Path) -> str:
@@ -104,21 +147,33 @@ def selected_files(receipt: dict, include=()) -> list[dict]:
             or any(fnmatch.fnmatchcase(entry["path"], pattern) for pattern in include)]
 
 
+def _mismatch(path: Path, entry: dict) -> str | None:
+    """How the file at ``path`` differs from the receipt's record ``entry`` of it, or None when it does not."""
+    if not path.is_file():
+        return "missing"
+    if path.stat().st_size != entry["size"]:
+        return f"{path.stat().st_size} bytes, the snapshot has {entry['size']}"
+    if _sha256(path) != entry["sha256"]:
+        return "SHA-256 differs from the snapshot's"
+    return None
+
+
 def file_mismatches(assets_dir: str | Path, receipt: dict, include=()) -> list[str]:
     """Each file of the snapshot (of ``selected_files``) that ``assets_dir`` does not hold as the receipt records it:
     missing, or another size or SHA-256."""
     root = Path(assets_dir)
-    found = []
-    for entry in selected_files(receipt, include):
-        relative = entry["path"]
-        path = root / relative
-        if not path.is_file():
-            found.append(f"{relative}: missing")
-        elif path.stat().st_size != entry["size"]:
-            found.append(f"{relative}: {path.stat().st_size} bytes, the snapshot has {entry['size']}")
-        elif _sha256(path) != entry["sha256"]:
-            found.append(f"{relative}: SHA-256 differs from the snapshot's")
-    return found
+    return [f"{entry['path']}: {reason}" for entry in selected_files(receipt, include)
+            if (reason := _mismatch(root / entry["path"], entry)) is not None]
+
+
+def changed_files(assets_dir: str | Path, receipt: dict, include=()) -> list[str]:
+    """The files of ``selected_files`` that ``assets_dir`` holds with another size or SHA-256 than the receipt records.
+    ``hf download --local-dir`` does not download such a file again when its modification time is not newer than its
+    own record of the download (an edited copy restored with ``cp -p``, ``rsync -t`` or ``tar``), so
+    ``download_assets.sh`` explicitly requests a fresh copy."""
+    root = Path(assets_dir)
+    return [entry["path"] for entry in selected_files(receipt, include)
+            if (root / entry["path"]).is_file() and _mismatch(root / entry["path"], entry) is not None]
 
 
 def extra_files(assets_dir: str | Path, receipt: dict) -> list[str]:
@@ -130,33 +185,53 @@ def extra_files(assets_dir: str | Path, receipt: dict) -> list[str]:
                   if relative not in known and relative.split("/", 1)[0] != DOWNLOAD_STATE)
 
 
-def snapshot_problems(assets_dir: str | Path, lock: dict, include=(), *, partial: bool = False) -> list[str]:
-    """Why ``assets_dir`` is not the snapshot ``lock`` pins: no receipt, a receipt of another dataset or tree, a file
-    that differs (``file_mismatches``), and, for the whole snapshot (no ``include``), a file it does not have.
-    With ``partial``, a file of the snapshot that ``assets_dir`` does not hold is no problem (a partial download
-    leaves it out); every file it holds is still checked, and so is a file the snapshot does not have."""
-    receipt = read_receipt(assets_dir)
-    if receipt is None:
-        return [f"assets/{RECEIPT} is missing or unreadable: the download did not finish"]
+def receipt_identity_problems(receipt: dict, lock: dict) -> list[str]:
+    """Compare the publication destination and source tree before using its file list."""
     problems = []
     if receipt.get("repository") != lock["repo_id"]:
         problems.append(f"assets/ is a snapshot of {receipt.get('repository')!r}, not {lock['repo_id']}")
     if receipt.get("source_assets_tree") != lock["source_assets_tree"]:
         problems.append(f"assets/ was uploaded from assets tree {receipt.get('source_assets_tree')}, "
                         f"not {lock['source_assets_tree']}: download {lock['repo_id']}@{lock['revision']}")
-    if partial:
-        root = Path(assets_dir)
-        receipt = {**receipt, "files": [entry for entry in receipt.get("files", ())
-                                        if entry.get("storage") == "git" or (root / entry["path"]).exists()]}
+    return problems
+
+
+def _snapshot_file_problems(assets_dir: str | Path, lock: dict, include=()) -> list[str]:
+    try:
+        receipt = read_receipt(assets_dir, lock)
+    except ReceiptDownloadRequired as error:
+        return [str(error)]
+    problems = receipt_identity_problems(receipt, lock)
     problems += file_mismatches(assets_dir, receipt, include)
     if not include:
         problems += [f"{relative}: not in the snapshot" for relative in extra_files(assets_dir, receipt)]
     return problems
 
 
+def snapshot_problems(assets_dir: str | Path, lock: dict, include=()) -> list[str]:
+    """Why ``assets_dir`` is not the snapshot ``lock`` pins: no receipt, a receipt of another dataset or tree, a file
+    that differs (``file_mismatches``), and, for the whole snapshot (no ``include``), a file it does not have."""
+    try:
+        return _snapshot_file_problems(assets_dir, lock, include)
+    except ValueError as error:
+        return [str(error)]
+
+
 def checkout_problems(root: str | Path) -> list[str]:
-    """Why the ``assets/`` of the checkout at ``root`` is not the snapshot its lock pins, as a full or partial download
-    leaves it (``snapshot_problems`` with ``partial``): a file changed or added after the download, which the
-    download's own check cannot see. Empty for a checkout that tracks ``assets/`` in Git: ``git status`` sees those."""
+    """Why the ``assets/`` of the checkout at ``root`` is not the whole snapshot its lock pins (``snapshot_problems``):
+    a file changed, added or deleted after the download, or a partial download. Git does not track these assets, so
+    ``git status`` does not see them. Empty for a checkout that tracks ``assets/`` in Git: ``git status`` sees those."""
     lock = read_lock(root)
-    return snapshot_problems(Path(root) / "assets", lock, partial=True) if lock is not None else []
+    return snapshot_problems(Path(root) / "assets", lock) if lock is not None else []
+
+
+def require_submission_snapshot(root: str | Path) -> None:
+    """Report a layout error directly. Downloading can repair missing or mismatched snapshot files."""
+    lock = read_lock(root)
+    if lock is None:
+        return
+    problems = _snapshot_file_problems(Path(root) / "assets", lock)
+    if problems:
+        count = f"{len(problems)} problem{'s' if len(problems) > 1 else ''}"
+        raise ValueError(f"a submission requires the whole asset snapshot, unchanged ({count}, e.g. "
+                         f"{problems[0]}); run {restore_command(root)} --prune")

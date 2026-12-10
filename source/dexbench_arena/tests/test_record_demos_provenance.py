@@ -7,12 +7,12 @@ import asyncio
 import importlib
 import json
 import runpy
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[3] / "scripts" / "imitation_learning"
+from dexbench_arena import PACKAGE_DIR
+
 ENVIRONMENT = "dexbench_logistics_center_e2_environment"
 SOURCE = {"schema_version": 1, "git_sha": "d" * 40, "dirty": False, "dirty_paths": [],
           "dirty_paths_outside_image": [], "branch": "main", "environment": {"DEXBENCH_CONTROL_HZ": "30"}}
@@ -36,7 +36,6 @@ def test_record_demos_records_what_the_pipeline_replays(tmp_path, monkeypatch):
         install_joint_names_recording_metadata,
     )
 
-    monkeypatch.syspath_prepend(str(SCRIPTS))
     metadata = importlib.import_module("dexbench_arena.recording.rerecord_metadata")
     physics = importlib.import_module("dexbench_arena.recording.physics_runtime")
     contract_key = metadata.JOINT_NAMES_KEY
@@ -88,7 +87,7 @@ def test_record_demos_records_what_the_pipeline_replays(tmp_path, monkeypatch):
     monkeypatch.setattr(AppLauncher, "__init__", lambda self, *args, **kwargs: None)
 
     dataset = tmp_path / "e2" / "session_001.hdf5"
-    helper = runpy.run_path(str(SCRIPTS / "_dexbench_arena_script.py"))
+    helper = runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
     helper["_install_recording_provenance"](
         ["--viz", "kit", "--device", "cpu", "--enable_cameras", "--dataset_file", str(dataset)],
         ENVIRONMENT,
@@ -98,7 +97,9 @@ def test_record_demos_records_what_the_pipeline_replays(tmp_path, monkeypatch):
     assert gym.make is make
     AppLauncher()
     recorders = SimpleNamespace(record_post_step_processed_actions=Wuji2JointTargetsRecorderCfg())
-    cfg = SimpleNamespace(recorders=recorders, decimation=4,
+    core = SimpleNamespace(func=lambda env, env_id: {"success": False})
+    cfg = SimpleNamespace(recorders=recorders, episode_recorders=SimpleNamespace(core=core),
+                          decimation=4,
                           sim=SimpleNamespace(dt=1 / 120, physics=SimpleNamespace(solver_type=1)))
     gym.make(ENVIRONMENT, cfg=cfg)
 
@@ -115,8 +116,10 @@ def test_record_demos_records_what_the_pipeline_replays(tmp_path, monkeypatch):
     handler.add_env_args(env.recorder_manager.get_ep_meta())
     episode = datasets.EpisodeData()
     episode.data["actions"] = torch.zeros((1, 54))
+    episode.success = True
     handler.write_episode(episode)
     handler.close()
+    assert core.func(env, 0) == {"exported_demo": "demo_0", "success": True}
     import h5py
 
     with h5py.File(dataset, "r") as recording:
@@ -145,7 +148,7 @@ def test_a_launch_that_skips_app_launcher_fails_with_hooks_queued(monkeypatch):
 
     monkeypatch.setattr(AppLauncher, "__init__", lambda self, *args, **kwargs: None)
     monkeypatch.setattr(app, "launch_simulation", app.launch_simulation, raising=False)
-    helper = runpy.run_path(str(SCRIPTS / "_dexbench_arena_script.py"))
+    helper = runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
     ran = []
     helper["_after_app_launch"](lambda: ran.append(True))
     from isaaclab.app import launch_simulation
@@ -164,7 +167,6 @@ def test_concurrent_generation_attempts_log_their_own_picks(tmp_path, monkeypatc
     import torch
     from isaaclab.app import AppLauncher
 
-    monkeypatch.syspath_prepend(str(SCRIPTS))
     metadata = importlib.import_module("dexbench_arena.recording.rerecord_metadata")
     physics = importlib.import_module("dexbench_arena.recording.physics_runtime")
     monkeypatch.setattr(metadata, "take_capture_source", lambda root: (SOURCE, None))
@@ -189,7 +191,7 @@ def test_concurrent_generation_attempts_log_their_own_picks(tmp_path, monkeypatc
     ))
     monkeypatch.setattr(gym, "make", lambda *args, cfg, **kwargs: SimpleNamespace(unwrapped=env))
 
-    helper = runpy.run_path(str(SCRIPTS / "_dexbench_arena_script.py"))
+    helper = runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
     helper["_install_generation_provenance"](["--input_file", str(tmp_path / "missing.hdf5")])
     AppLauncher()
     recorders = SimpleNamespace(dataset_export_dir_path=str(tmp_path / "out"), dataset_filename="tc1")

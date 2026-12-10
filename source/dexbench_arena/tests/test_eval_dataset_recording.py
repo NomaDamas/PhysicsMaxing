@@ -12,8 +12,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from dexbench_arena import PACKAGE_DIR
+
 ROOT = Path(__file__).resolve().parents[3]
-SHIM = ROOT / "scripts" / "imitation_learning" / "_dexbench_arena_script.py"
 
 isaaclab = pytest.importorskip("isaaclab.managers.recorder_manager", reason="needs Isaac Lab (the DexBench container)")
 pytest.importorskip("isaaclab_arena.terms.recorders", reason="needs IsaacLab-Arena on the path")
@@ -203,7 +204,7 @@ def shim(monkeypatch):
 
     for attr in ("run_execution", "legacy_graph_environment_cli"):
         monkeypatch.delattr(evaluation_package, attr, raising=False)
-    namespace = runpy.run_path(str(SHIM))
+    namespace = runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
 
     def install(**kwargs):
         for name, value in originals.items():

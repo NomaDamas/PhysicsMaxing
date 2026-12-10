@@ -390,7 +390,10 @@
     "r2_target_sku",
     "r3_target_asset",
     "slot_xy_margin"
-   ]
+   ],
+   "runtime_inputs": {
+    "outputs/db_conditions/db_r1_layouts/eval": "scripts/download_datasets.sh --eval-conditions"
+   }
   },
   "r2": {
    "name": "DB-R2",
@@ -11554,6 +11557,9 @@
       "rename_only": []
      }
     }
+   },
+   "runtime_inputs": {
+    "outputs/db_conditions/db_m5_piles": "scripts/download_datasets.sh --eval-conditions"
    }
   },
   "h3": {
@@ -11618,7 +11624,7 @@
       "task": "extract_utensil",
       "runtime_bundle": "",
       "runtime_bundle_sha256": "",
-      "h3_inputs_dir": "outputs/db_h3_inputs",
+      "h3_inputs_dir": "outputs/db_conditions/db_h3_starts",
       "head_yaw_deg": 5.0,
       "head_pitch_deg": 45.0,
       "h3_drive_profile": "collection_v1"
@@ -11803,7 +11809,7 @@
       "task": "extract_utensil",
       "runtime_bundle": "",
       "runtime_bundle_sha256": "",
-      "h3_inputs_dir": "outputs/db_h3_inputs",
+      "h3_inputs_dir": "outputs/db_conditions/db_h3_starts",
       "head_yaw_deg": 5.0,
       "head_pitch_deg": 45.0,
       "h3_drive_profile": "collection_v1"
@@ -12131,8 +12137,13 @@
      }
     }
    },
+   "legacy_values": {
+    "h3_inputs_dir": {
+     "outputs/db_h3_inputs": "outputs/db_conditions/db_h3_starts"
+    }
+   },
    "runtime_inputs": {
-    "outputs/db_h3_inputs/manifest.json": "scripts/download_datasets.sh --eval-conditions"
+    "outputs/db_conditions/db_h3_starts": "scripts/download_datasets.sh --eval-conditions"
    }
   },
   "l3": {

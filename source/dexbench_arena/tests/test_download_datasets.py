@@ -78,7 +78,8 @@ def _named_paths(node):
 
 def test_every_start_state_set_a_cell_reads_is_pinned_for_eval_conditions():
     """A cell file names its rows and, for some tasks, a set of start states beside them (DB-R1's layouts, DB-M5's
-    piles). --eval-conditions installs only what benchmark/frozen pins, so a set no pin names is one the release
+    piles); a task whose cells take the set from a config default declares it as a runtime input instead (DB-H3's
+    starts). --eval-conditions installs only what benchmark/frozen pins, so a set no pin names is one the release
     never ships and the cell cannot start from."""
     yaml = pytest.importorskip("yaml")
     from dexbench_arena.benchmark.frozen import INPUTS_PIN
@@ -90,7 +91,12 @@ def test_every_start_state_set_a_cell_reads_is_pinned_for_eval_conditions():
     files |= {task["sensitivity"]["eval"] for task in manifest["tasks"].values() if task.get("sensitivity")}
     named = {os.path.normpath(value) for name in files for value in _named_paths(yaml.safe_load((configs / name).read_text()))
              if value.startswith(CONDITIONS_ROOT + "/") and not value.endswith(".jsonl")}
-    assert named == set(json.loads(INPUTS_PIN.read_text()))
+    pinned = set(json.loads(INPUTS_PIN.read_text()))
+    declared = {os.path.normpath(path) for task in manifest["tasks"].values() for path in task.get("runtime_inputs", {})
+                if path.startswith(CONDITIONS_ROOT + "/")}
+    covering = {path: {d for d in pinned if path == d or path.startswith(d + "/")} for path in declared}
+    assert all(covering.values()), f"runtime inputs no pinned set holds: {[p for p, d in covering.items() if not d]}"
+    assert named | set().union(*covering.values()) == pinned
 
 
 def test_eval_conditions_refuses_a_missing_or_changed_start_state_set(tmp_path):

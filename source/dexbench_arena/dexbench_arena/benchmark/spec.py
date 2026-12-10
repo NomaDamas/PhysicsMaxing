@@ -38,10 +38,12 @@ from dexbench_arena.deformables.pack_invoice_scene_randomization import (
 )
 from dexbench_arena.embodiments.rby1_wuji2.constants import RBY1_WUJI2_JOINT_EMBODIMENT
 from dexbench_arena.layouts.db_m1_tabletop_envelope import TABLETOP_GA_S_SCALE, TABLETOP_TRAIN_BOUNDS_M_RAD
-from dexbench_arena.tasks.h3_objects import H3_INPUTS_DIR
+from dexbench_arena.tasks.h3_objects import H3_STARTS_DIR
 from dexbench_arena.variations.variation_draws import dotted_items
 
 _EMPTY: Mapping[str, Any] = MappingProxyType({})
+EVAL_CONDITIONS_COMMAND = "scripts/download_datasets.sh --eval-conditions"
+"""What installs the frozen rows and every input the cells read beside them (``runtime_inputs``) into a tree."""
 _NEWTON = MappingProxyType({"presets": "NEWTON"})
 
 
@@ -282,9 +284,10 @@ class BenchmarkTaskSpec:
     check: the protocol's, unless the task's start has nothing that moves for longer (DB-L1, as its collection dump's
     ``CollectionSpec.episode_s``). The rows record it; the replay's cap is ``cap_s``, not this."""
     runtime_inputs: Mapping[str, str] = _EMPTY
-    """Files a Run reads from the tree it runs in besides its frozen rows, each with the command that installs it: an
-    environment that loads its objects from an input package (DB-H3's in-hand bundles). The manifest carries them and
-    the eval launcher refuses to plan a launch on a tree that lacks one."""
+    """What a Run reads from the tree it runs in besides its frozen rows, each with the command that installs it: a
+    start-state set the rows or the cells name (DB-H3's in-hand starts, DB-R1's layouts, DB-M5's piles), a directory
+    pinned in ``benchmark/frozen/inputs.json``. The manifest carries them and the eval launcher refuses to plan a
+    launch on a tree that lacks one, or holds one whose files differ from the pin (``frozen.input_problems``)."""
     notes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -449,6 +452,7 @@ DB_R1 = BenchmarkTaskSpec(
         "with_full_items": True,
         "r1_layouts": R1_EVAL_LAYOUTS,
     }),
+    runtime_inputs=MappingProxyType({R1_EVAL_LAYOUTS: EVAL_CONDITIONS_COMMAND}),
     hold_s=0.0,
     cells=("train", "ga_o"),
     training=SpatialRange(
@@ -1828,6 +1832,7 @@ DB_M5 = BenchmarkTaskSpec(
         "arm_mode": "left",
         "parts_bin_clutter_dir": M5_PILES,
     }),
+    runtime_inputs=MappingProxyType({M5_PILES: EVAL_CONDITIONS_COMMAND}),
     hold_s=0.0,
     training=SpatialRange(
         note=(
@@ -2022,13 +2027,15 @@ DB_H3 = BenchmarkTaskSpec(
     ),
     frozen=FrozenRows(
         cells=("train", "ga_os"),
-        command="scripts/tools/write_db_h3_eval_conditions.py --inputs outputs/db_h3_inputs --output_dir outputs/db_conditions",
-        note="10 distinct state-target pairs per trio/target, 120 per cell; a physical grasp may be reused for another target",
+        command=("scripts/tools/write_db_h3_eval_conditions.py --inputs <eval/db_h3_inputs, the admission package> "
+                 "--output_dir outputs/db_conditions"),
+        note=("10 distinct state-target pairs per trio/target, 120 per cell; a physical grasp may be reused for another "
+              "target; the rows name saved starts of the start set outputs/db_conditions/db_h3_starts"),
         invalid_starts="validate each saved start before freezing; a later invalid start remains a failure for every model",
     ),
     durations=DemoDurations.from_lengths_file("db_h3.json", revision="5ace70ba5aa285b2092076361d616f0745a7e157"),
     runtime_inputs=MappingProxyType({
-        f"{H3_INPUTS_DIR}/manifest.json": "scripts/download_datasets.sh --eval-conditions"}),
+        H3_STARTS_DIR: EVAL_CONDITIONS_COMMAND}),
     hold_s=0.0,
     baseline_policy=MappingProxyType({
         "type": "dexbench_arena.policy.hold_pose_policy.HoldPosePolicy", "hold": "targets",
@@ -2047,7 +2054,7 @@ DB_H3 = BenchmarkTaskSpec(
     ),
     notes=(
         "Training: 240 demos, 80 per target and 20 per trio/target; no target marker in the policy images.",
-        "No collection dump: starts come from frozen saved-state rows.",
+        "No collection dump: starts come from the declared start set db_h3_starts, which the frozen rows name.",
         "Success: target released inside the bin for 0.5 s while both other utensils remain held; no low-motion threshold.",
         "The support fingers track saved init_q commands with the collection gains, collision exclusions and isotropic-max utensil inertia.",
     ),

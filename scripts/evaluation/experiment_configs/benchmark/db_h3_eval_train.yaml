@@ -1,7 +1,7 @@
 # DB-H3 (E4 banquet hall, extract one utensil from the held bundle).
 # Cell Train (train): training objects, spatial training range.
 # Spatial: saved in-hand clutter grasps from the collection range, excluding every physical start in the 240 selected training demos.
-# Evaluation: each Run (an object at a spatial setting) replays its row file (10 each), frozen rows (10 distinct state-target pairs per trio/target, 120 per cell; a physical grasp may be reused for another target), through
+# Evaluation: each Run (an object at a spatial setting) replays its row file (10 each), frozen rows (10 distinct state-target pairs per trio/target, 120 per cell; a physical grasp may be reused for another target; the rows name saved starts of the start set outputs/db_conditions/db_h3_starts), through
 # environment_builder.recorded_variation_samples_path: one episode per start-state row (120 in the cell),
 # at the benchmark cap of 25 s.
 # A model runs it with its own policy block (dexbench_arena.benchmark.model_run):

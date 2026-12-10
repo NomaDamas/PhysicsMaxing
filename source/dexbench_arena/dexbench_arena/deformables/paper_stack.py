@@ -477,15 +477,54 @@ class PaperStackVBD:
         n = self.particles_per_sheet
         return slice(sheet_index * n, (sheet_index + 1) * n)
 
+    def sheet_triangles(self, sheet_index: int) -> np.ndarray:
+        """The sheet's cloth triangles (M, 3) as indices into its own particles (``sheet_slice``), the surface
+        ``add_cloth_grid`` built: what the sheet's USD mesh draws and what a recording's topology names."""
+        sheet = self.sheet_slice(sheet_index)
+        tri_indices = self.model.tri_indices.numpy()
+        return tri_indices[(tri_indices[:, 0] >= sheet.start) & (tri_indices[:, 0] < sheet.stop)] - sheet.start
+
     def sheet_positions(self, sheet_index: int) -> np.ndarray:
         return self.state_0.particle_q.numpy()[self.sheet_slice(sheet_index)]
 
     def sheet_centroid(self, sheet_index: int) -> np.ndarray:
         return self.sheet_positions(sheet_index).mean(axis=0)
 
+    def sheet_centroids(self) -> np.ndarray:
+        """All sheet centers in world coordinates with a single particle readback."""
+        return self.state_0.particle_q.numpy().reshape(self.num_sheets, self.particles_per_sheet, 3).mean(axis=1)
+
     def sheet_max_speed(self, sheet_index: int) -> float:
         qd = self.state_0.particle_qd.numpy()[self.sheet_slice(sheet_index)]
         return float(np.linalg.norm(qd, axis=1).max())
+
+    def sheets_in_box(
+        self,
+        xy_margin_m: float = 0.01,
+        min_inside_frac: float = 0.9,
+        settle_speed_m_s: float = 0.30,
+        *,
+        sheet_indices=slice(None),
+    ) -> np.ndarray:
+        """Per-sheet placement using one readback of particle positions and one of velocities."""
+        box = self.box
+        shape = (self.num_sheets, self.particles_per_sheet, 3)
+        q = box.to_box_frame(self.state_0.particle_q.numpy().reshape(shape)[sheet_indices])
+        qd = self.state_0.particle_qd.numpy().reshape(shape)[sheet_indices]
+        in_x = np.abs(q[..., 0]) < box.interior_half_x + xy_margin_m
+        in_y = np.abs(q[..., 1]) < box.interior_half_y + xy_margin_m
+        in_z = (q[..., 2] > box.floor_z - 0.005) & (q[..., 2] < box.rim_z + 0.01)
+        inside_frac = np.mean(in_x & in_y & in_z, axis=1)
+        centroid = q.mean(axis=1)
+        centroid_in = (
+            (np.abs(centroid[:, 0]) < box.interior_half_x)
+            & (np.abs(centroid[:, 1]) < box.interior_half_y)
+            & (centroid[:, 2] > box.floor_z - 0.005)
+            & (centroid[:, 2] < box.rim_z)
+        )
+        max_speed = np.linalg.norm(qd, axis=2).max(axis=1).astype(float)
+        settled = max_speed < settle_speed_m_s
+        return centroid_in & (inside_frac >= min_inside_frac) & settled
 
     def sheet_in_box(
         self,
@@ -494,26 +533,11 @@ class PaperStackVBD:
         min_inside_frac: float = 0.9,
         settle_speed_m_s: float = 0.30,
     ) -> bool:
-        """True when the sheet rests inside the open box's interior volume."""
-
-        box = self.box
-        q = box.to_box_frame(self.sheet_positions(sheet_index))
-        in_x = np.abs(q[:, 0]) < box.interior_half_x + xy_margin_m
-        in_y = np.abs(q[:, 1]) < box.interior_half_y + xy_margin_m
-        in_z = (q[:, 2] > box.floor_z - 0.005) & (q[:, 2] < box.rim_z + 0.01)
-        inside_frac = float(np.mean(in_x & in_y & in_z))
-
-        centroid = q.mean(axis=0)
-        centroid_in = (
-            abs(centroid[0]) < box.interior_half_x
-            and abs(centroid[1]) < box.interior_half_y
-            and box.floor_z - 0.005 < centroid[2] < box.rim_z
-        )
-        settled = self.sheet_max_speed(sheet_index) < settle_speed_m_s
-        return bool(centroid_in and inside_frac >= min_inside_frac and settled)
+        """The sheet's centroid and enough particles are inside the box, and the sheet is settled."""
+        return bool(self.sheets_in_box(xy_margin_m, min_inside_frac, settle_speed_m_s, sheet_indices=[sheet_index])[0])
 
     def any_sheet_in_box(self, **kwargs) -> bool:
-        return any(self.sheet_in_box(i, **kwargs) for i in range(self.num_sheets))
+        return bool(self.sheets_in_box(**kwargs).any())
 
     def any_sheet_dropped(self, drop_height_m: float) -> bool:
         """True when any sheet fell ``drop_height_m`` below its own site's base."""
@@ -529,14 +553,12 @@ class PaperStackVBD:
 
         from pxr import Gf, UsdGeom
 
-        tri_indices = self.model.tri_indices.numpy()
         UsdGeom.Xform.Define(stage, root_path)
         q = self.state_0.particle_q.numpy()
         self._render_meshes = []
         for i in range(self.num_sheets):
             sheet = self.sheet_slice(i)
-            tris = tri_indices[(tri_indices[:, 0] >= sheet.start) & (tri_indices[:, 0] < sheet.stop)]
-            local = tris - sheet.start
+            local = self.sheet_triangles(i)
             mesh = UsdGeom.Mesh.Define(stage, f"{root_path}/sheet_{i:02d}")
             mesh.CreateFaceVertexCountsAttr().Set([3] * len(local))
             mesh.CreateFaceVertexIndicesAttr().Set([int(v) for v in local.flatten()])

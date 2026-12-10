@@ -14,6 +14,7 @@ pytest.importorskip("isaaclab_arena")
 import torch  # noqa: E402
 import warp as wp  # noqa: E402
 from isaaclab.utils.warp.proxy_array import ProxyArray  # noqa: E402
+from isaaclab.envs.mdp import time_out  # noqa: E402
 from isaaclab_arena.environments.arena_world import ArenaWorld  # noqa: E402
 from isaaclab_arena.progress_tracking.progress_tracker import ProgressTracker  # noqa: E402
 from isaaclab_arena.tasks.predicates.object_settling import ObjectInitialRestPoseRecorder  # noqa: E402
@@ -28,6 +29,7 @@ from dexbench_arena.tasks.cage_clear import cage_front_plane  # noqa: E402
 from dexbench_arena.environments.manipulation import e4_hotel_fb_environment as e4  # noqa: E402
 from dexbench_arena.environments.manipulation import e2_logistics_environment as e2  # noqa: E402
 from dexbench_arena.environments.manipulation import e3_assembly_line_environment as e3  # noqa: E402
+from dexbench_arena.environments.manipulation import e3_manufacturing_db_m2_environment as m2  # noqa: E402
 from dexbench_arena.layouts import db_m1_layout as m1  # noqa: E402
 from dexbench_arena.layouts.db_h1_layout import (  # noqa: E402
     ROUND_TABLE_TOP_Z_M,
@@ -80,6 +82,46 @@ def _tracker(cfg, env):
                            desired_subtask_success_state=cfg.desired_subtask_success_state)
 
 
+class ProgressEpisode:
+    """One scripted scene stepped through the factory's criteria. Compare the binary term on every step."""
+
+    def __init__(self, task, env, *, timeout_steps=None):
+        self.env = env
+        if timeout_steps is not None:
+            task.episode_length_s = timeout_steps * env.step_dt
+        self.cfg = task.get_termination_cfg()
+        self.tracker = _tracker(self.cfg, env)
+        self.success_term = self.cfg.success[0].predicate_sequence[0]
+        self.chain = self.cfg.success[1]
+        env.max_episode_length = math.ceil(self.cfg.timeout_s / env.step_dt)
+
+    def step(self, score, *, success=False, steps=1):
+        env = self.env
+        for _ in range(steps):
+            env.common_step_counter += 1
+            env.episode_length_buf += 1
+            self.tracker.step(env, step_index=env.episode_length_buf)
+            reference = self.success_term.func(env, **self.success_term.params)
+            assert self.tracker.is_complete().tolist() == reference.tolist()
+            assert (self.tracker.get_state()[0].overall_score == pytest.approx(1.0)) == bool(reference[0])
+        state = self.tracker.get_state()[0]
+        assert state.all_complete is success
+        assert state.overall_score == pytest.approx(score)
+
+    def events(self):
+        return [(e.sequence_name, e.predicate_index) for e in self.tracker.get_events()[0]
+                if e.criteria_name == self.chain.name]
+
+    def timeout(self, score):
+        self.step(score, steps=self.env.max_episode_length - self.env.episode_length_buf.item())
+        assert time_out(self.env).item()
+
+    def failed(self, name):
+        term = self.cfg.failures[name]
+        assert term.func(self.env, **term.params).item()
+        assert not self.tracker.is_complete().item()
+
+
 def _run(task, rigid, articulated, phases):
     """Hold each phase's poses for its steps; return (progress score, success) after every phase."""
     envs = [_Env(_Scene(rigid, articulated)) for _ in range(2)]
@@ -94,6 +136,7 @@ def _run(task, rigid, articulated, phases):
                 env.episode_length_buf, env.common_step_counter = torch.tensor([step + 1]), step + 1
                 tracker.step(env, step_index=torch.tensor([step]))
             assert bool(with_chain.is_complete()[0]) == bool(without.is_complete()[0]), f"success flips at step {step}"
+            assert (with_chain.get_state()[0].overall_score == pytest.approx(1.0)) == bool(without.is_complete()[0])
             step += 1
         state = with_chain.get_state()[0]
         results.append((round(state.overall_score, 3), state.all_complete))
@@ -141,8 +184,9 @@ def test_l2_parcel_out_of_the_cage_onto_the_conveyor():
     ]
     assert _run(task, ["cage_l2_package"], [], phases) == [*STAGES[:3], STAGES[2], *STAGES[3:]]
 
-    assert _run(_l2_task(), ["cage_l2_package"], [], [(parcel(rest), 3), (parcel((*belt, top)), 30)]) == [
-        (0.0, False), (0.0, True)
+    assert _run(_l2_task(), ["cage_l2_package"], [], [(parcel(rest), 3), (parcel((*belt, top)), 1),
+                                                       (parcel((*belt, top)), 29)]) == [
+        (0.0, False), (0.0, False), (1.0, True)
     ]
 
 
@@ -171,6 +215,21 @@ def test_m1_drawer_aligned_engaged_half_in_seated():
     assert _run(task, ["drawer", "washer"], [], phases) == [
         STAGES[0], STAGES[0], STAGES[1], STAGES[2], STAGES[2], STAGES[3], STAGES[4]
     ]
+
+
+def test_m2_seated_connector_gets_full_credit_after_the_official_hold():
+    task = _factory(m2, "DexBenchManufacturingE3M2Environment", "DexBenchManufacturingE3M2EnvironmentCfg",
+                    "insert_connector", task="insert_connector", m2_connector="S2", m2_start="tape")
+    term = task.termination_cfg.success
+    plug = term.params["plug_name"]
+    env = _Env(_Scene([plug]))
+    episode = ProgressEpisode(task, env)
+    env.scene[plug].place((0., 0., 0.))
+    episode.step(0)
+    env.scene[plug].place(term.params["seat_xyz"], term.params["seated_quat_xyzw"])
+    hold = math.ceil(term.params["hold_time_s"] / env.step_dt)
+    episode.step(0, steps=hold - 1)
+    episode.step(1.0, success=True)
 
 
 @pytest.mark.parametrize("drawn", [False, True], ids=["nominal", "drawn"])

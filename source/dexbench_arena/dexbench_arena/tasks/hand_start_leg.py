@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import MISSING
+from functools import partial
 from typing import Any
 
 import isaaclab.envs.mdp as base_mdp
@@ -18,7 +19,8 @@ from isaaclab_arena.tasks.task_base import TaskBase
 from isaaclab_arena.tasks.task_termination_cfg import TaskTerminationCfg
 
 from dexbench_arena.contact_materials import HandContactMaterialCfg
-from dexbench_arena.tasks.predicates.threaded_fastening import stud_engagement, stud_hand_started
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M, object_lifted
+from dexbench_arena.tasks.predicates.threaded_fastening import stud_engagement, stud_hand_started, stud_in_hand_start_window
 from dexbench_arena.tasks.task_termination import task_termination_cfg
 
 
@@ -89,7 +91,19 @@ class DexBenchHandStartLegTask(TaskBase):
         return self.observation_cfg
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        success = self.termination_cfg.success
+        window = {key: value for key, value in success.params.items() if key != "hold_time_s"}
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit=[
+                partial(object_lifted, object_cfg=SceneEntityCfg(self.object_name), min_height_gain_m=GRASP_HEIGHT_GAIN_M),
+                partial(stud_in_hand_start_window, **{**window, "min_depth_m": 0.0}),
+                partial(stud_in_hand_start_window, **window),
+                success,
+            ],
+            partial_credit_name="hand_start_leg",
+            partial_credit_description="Lift the leg, align it at the hole mouth, reach hand-start depth, then hold.",
+        )
 
     def get_events_cfg(self) -> Any:
         return None

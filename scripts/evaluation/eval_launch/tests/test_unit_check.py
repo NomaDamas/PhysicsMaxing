@@ -55,6 +55,7 @@ def test_a_complete_unit_passes(tmp_path):
     result = check_unit(_unit(tmp_path, {"a": [1, 0], "b": [0]}), {"a": [0, 2], "b": [5, 6]})
     assert result["complete"], result["problems"]
     assert result["episodes"] == result["expected"] == 3 and result["cameras"] == list(CAMERAS)
+    assert result["instructions"] == []
 
 
 @pytest.mark.parametrize("episodes, status, cameras, blank, success, problem", [
@@ -80,9 +81,3 @@ def test_an_episode_missing_one_camera_fails(tmp_path):
 def test_the_units_instructions_are_reported_and_never_a_problem(tmp_path):
     result = check_unit(_unit(tmp_path, {"a": [0, 1]}, instruction="Pick the can."), {"a": [0, 2]})
     assert result["complete"] and result["instructions"] == ["Pick the can."]
-
-
-def test_an_episode_that_sent_no_instruction_reports_none(tmp_path):
-    """A missing instruction is left out of the report, not reported as the prompt 'None'."""
-    result = check_unit(_unit(tmp_path, {"a": [0, 1]}), {"a": [0, 2]})
-    assert result["complete"] and result["instructions"] == []

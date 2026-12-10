@@ -646,6 +646,21 @@ def test_a_model_its_eval_config_registered_is_scored_apart_with_its_entry(tmp_p
         report_of(results[:1] + clash)
 
 
+def test_h3_rows_that_name_the_old_starts_directory_sign_as_rows_that_name_the_start_set():
+    """DB-H3's rows recorded before the start set name the row writer's directory as ``h3_inputs_dir``; the
+    manifest's legacy_values maps it, so they compare with rows recorded after, and another directory does not."""
+    from dexbench_arena.evaluation.evaluation_signature import evaluation_signature
+    from dexbench_arena.tasks.h3_objects import H3_INPUTS_DIR, H3_STARTS_DIR
+
+    entry = MANIFEST["tasks"]["h3"]
+
+    def signed(directory):
+        episode = {"environment_cfg": {**entry["cells"]["train"]["declared"], "h3_inputs_dir": directory}}
+        return evaluation_signature(episode, entry.get("legacy_values"), other_task_fields=entry.get("other_task_fields", ()))
+
+    assert signed(H3_INPUTS_DIR) == signed(H3_STARTS_DIR) != signed("outputs/elsewhere")
+
+
 def test_rows_recorded_before_a_rename_or_a_new_cfg_field_score_with_rows_recorded_after(tmp_path, monkeypatch):
     """One model's rows name a cfg value by its old name (the manifest's legacy_values maps it) and have no
     ``mimic_action_noise`` key; the others have the current name and the field null. Same settings: one cell,

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import MISSING
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,7 @@ from dexbench_arena.fluids.pour_evaluation import Cavity, measure
 from dexbench_arena.fluids.pour_jugs import GOBLET_PROFILE, jug as pour_jug
 from dexbench_arena.fluids.water_pour_setup import WaterPourSidecar, WaterPourSidecarCfg, refuse_water_environment
 from dexbench_arena.tasks.predicates.hold import sustained
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M, object_bottom_lifted_from_rest
 from dexbench_arena.tasks.task_termination import task_termination_cfg
 
 POUR_CONFIG = Path(__file__).with_name("hotel_pour_100ml.json")
@@ -174,6 +176,15 @@ def pour_held(env, jug_key: str, water: bool) -> torch.Tensor:
     return sustained(env, _all(env, pour.counts()), POUR_HOLD_S, key="pour_held")
 
 
+def goblet_volume_reached(env, jug_key: str, water: bool, min_ml: float) -> torch.Tensor:
+    """Use the same step's water measurement and spill/drop latch as the success term."""
+    if not water:
+        return _all(env, False)
+    pour = episode_water(env, jug_key)
+    volume = pour.update()
+    return _all(env, pour.failure is None and volume["target_ml"] >= min_ml)
+
+
 def water_spilled(env, jug_key: str, water: bool) -> torch.Tensor:
     """Failure: the spilled water reached the limit."""
     return _all(env, water and episode_water(env, jug_key).update()["spilled_ml"] >= SPILL_LIMIT_ML)
@@ -210,6 +221,29 @@ class GobletVolumeRecorder(RecorderTerm):
 class GobletVolumeRecorderCfg(RecorderTermCfg):
     class_type: type[RecorderTerm] = GobletVolumeRecorder
     name: str = "goblet_ml"
+
+
+POUR_WATER_GROUP = "pour_water"
+
+
+class PourWaterRecorder(RecorderTerm):
+    """Record the single-env task's measured volumes [mL] and failure latch alongside each post-step scene state."""
+
+    def record_post_step(self):
+        water = getattr(self._env, "dexbench_pour_water", None)
+        if water is None:
+            return None, None
+        device = self._env.device
+        return POUR_WATER_GROUP, {
+            "goblet_ml": torch.tensor([water.last["target_ml"]], dtype=torch.float64, device=device),
+            "spilled_ml": torch.tensor([water.last["spilled_ml"]], dtype=torch.float64, device=device),
+            "failed": torch.tensor([water.failure is not None], dtype=torch.bool, device=device),
+        }
+
+
+@configclass
+class PourWaterRecorderCfg(RecorderTermCfg):
+    class_type: type[RecorderTerm] = PourWaterRecorder
 
 
 def compute_mean_goblet_ml(recorded_metric_data: list[np.ndarray]) -> float:
@@ -254,7 +288,20 @@ class DexBenchLiftAndPourTask(TaskBase):
         )
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        success = self.termination_cfg.success
+        jug = pour_jug(self.jug_key)
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit=[
+                partial(object_bottom_lifted_from_rest, object_name=jug.scene_name, collision_bounds=jug.collision_bounds,
+                        min_height_gain_m=GRASP_HEIGHT_GAIN_M),
+                partial(goblet_volume_reached, **success.params, min_ml=10.0),
+                partial(goblet_volume_reached, **success.params, min_ml=POUR_MIN_ML),
+                success,
+            ],
+            partial_credit_name="lift_and_pour",
+            partial_credit_description="Lift the jug, pour 10 mL and then 90 mL into the glass, then hold.",
+        )
 
     def get_scene_cfg(self):
         return None

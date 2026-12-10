@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -281,22 +281,24 @@ def record_collection_row(env, env_id: int) -> dict[str, Any]:
 
 
 def install_collection_recording(env, scheduler: RowHoldingReplayScheduler) -> bool:
-    """Advance ``scheduler`` on every demo the recorder exports as a success, and stamp the recording with the rows."""
+    """Advance the held row only after the primary writer saves its successful demo."""
     recorder = getattr(env, "recorder_manager", None)
     if recorder is None or not getattr(recorder, "active_terms", None):
         return False
-    export: Callable[..., None] = recorder.export_episodes
+    handler = recorder._dataset_file_handler
+    if handler is None:
+        return False
+    write = handler.write_episode
 
-    def export_and_advance(*args, **kwargs) -> None:
-        count = recorder.exported_successful_episode_count
-        export(*args, **kwargs)
-        if recorder.exported_successful_episode_count > count:
-            scheduler.advance(f"demo_{recorder.exported_successful_episode_count - 1}")
+    def write_and_advance(episode, demo_id=None, dataset_compression=True):
+        result = write(episode, demo_id, dataset_compression)
+        if episode.success and not episode.is_empty():
+            index = handler.get_num_episodes() - 1 if demo_id is None else demo_id
+            name = f"demo_{index}"
+            handler.add_env_args({DATASET_METADATA_KEY: scheduler.dataset_metadata(name)})
+            scheduler.advance(name)
+        return result
 
-    def metadata() -> dict[str, Any]:
-        succeeded = bool(recorder.get_episode(0).success)
-        return scheduler.dataset_metadata(f"demo_{recorder.exported_successful_episode_count}" if succeeded else None)
-
-    recorder.export_episodes = export_and_advance
-    install_episode_metadata(env, DATASET_METADATA_KEY, metadata)
+    install_episode_metadata(env, DATASET_METADATA_KEY, scheduler.dataset_metadata)
+    handler.write_episode = write_and_advance
     return True

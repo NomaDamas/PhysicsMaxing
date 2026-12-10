@@ -123,6 +123,15 @@ def sidecar_cfg_from_args(args: Mapping[str, object] | None = None) -> PackInvoi
     return cfg
 
 
+def pack_invoice_sheet_count(paper_args) -> int:
+    """Sheet identities in the configured live sidecar or the recording's overridden pile topology."""
+    cfg = get_pack_invoice_sidecar_cfg_override() or sidecar_cfg_from_args(paper_args)
+    sites = cfg.paper_cfg_overrides.get("sites")
+    if sites is not None:
+        return sum(site.num_sheets for site in sites)
+    return len(cfg.site_centers_xy) * cfg.num_sheets
+
+
 _HAND_DERIVED_PAPER_FIELDS = ("kinematic_hulls", "proxy_mirrors")
 
 

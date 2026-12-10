@@ -99,11 +99,7 @@ class DexBenchRetrieveFromClutterTask(TaskBase):
         self._extraction_clearance_m = extraction_clearance_m
         self._basket_center_xy = basket_center_xy
         self._basket_center_halfsize_xy = basket_center_halfsize_xy
-        self._basket_floor_z_m = basket_floor_z_m
-        self._center_height_range_m = center_height_range_m
-        self._max_neighbor_displacement_m = max_neighbor_displacement_m
-        self._velocity_threshold_m_s = velocity_threshold_m_s
-        self._rest_kwargs = {k: v for k, v in (("ang_vel_threshold_rad_s", ang_vel_threshold_rad_s), ("rest_gates", rest_gates)) if v is not None}
+        rest_kwargs = {k: v for k, v in (("ang_vel_threshold_rad_s", ang_vel_threshold_rad_s), ("rest_gates", rest_gates)) if v is not None}
         self._rest_gates = rest_gates
         self._progress_lift_height_gain_m = progress_lift_height_gain_m
         self._progress_over_basket_xy_margin_m = progress_over_basket_xy_margin_m
@@ -126,7 +122,7 @@ class DexBenchRetrieveFromClutterTask(TaskBase):
                     "neighbor_names": self.neighbor_names,
                     "max_neighbor_displacement_m": max_neighbor_displacement_m,
                     "velocity_threshold_m_s": velocity_threshold_m_s,
-                    **self._rest_kwargs,
+                    **rest_kwargs,
                 },
             ),
             target_dropped=TerminationTermCfg(
@@ -215,19 +211,7 @@ class DexBenchRetrieveFromClutterTask(TaskBase):
                 object_center_offset_xyz=self._object_center_offset_xyz,
                 xy_bounds=over_basket_bounds,
             ),
-            partial(
-                db_r2_target_placed,
-                object_cfg=object_cfg,
-                object_center_offset_xyz=self._object_center_offset_xyz,
-                basket_center_xy=self._basket_center_xy,
-                basket_center_halfsize_xy=self._basket_center_halfsize_xy,
-                basket_floor_z_m=self._basket_floor_z_m,
-                center_height_range_m=self._center_height_range_m,
-                neighbor_names=self.neighbor_names,
-                max_neighbor_displacement_m=self._max_neighbor_displacement_m,
-                velocity_threshold_m_s=self._velocity_threshold_m_s,
-                **self._rest_kwargs,
-            ),
+            self.termination_cfg.success,
         ]
 
     def get_metrics(self) -> list[MetricBase]:

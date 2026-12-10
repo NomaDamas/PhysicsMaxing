@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import csv
-import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,16 +15,6 @@ from dexbench_arena.embodiments.hand_actions import (
 from dexbench_arena.embodiments.rby1_wuji2.constants import (
     RBY1_WUJI2_HAND_JOINT_ACTION_NAMES,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _load_script(name: str, relative_path: str):
-    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / relative_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.mark.parametrize("hand_offset", (14, 16), ids=("openxr", "joint-space"))
@@ -76,10 +64,9 @@ def test_single_arm_rebuild_preserves_inactive_hand(inactive_side):
 
 def test_native_joint_csv_records_the_episode_step(tmp_path):
     """The real writer exposes reset boundaries to the smoothness analyzer."""
-    wrapper = _load_script(
-        "dexbench_script_joint_csv_for_test",
-        "scripts/imitation_learning/_dexbench_arena_script.py",
-    )
+    pytest.importorskip("isaaclab_arena.utils.isaaclab_utils.simulation_app")
+    from dexbench_arena import script_launcher
+
     robot = SimpleNamespace(
         joint_names=["joint_0"],
         data=SimpleNamespace(
@@ -95,7 +82,7 @@ def test_native_joint_csv_records_the_episode_step(tmp_path):
         episode_length_buf=torch.zeros(1, dtype=torch.long),
     )
     path = tmp_path / "joints.csv"
-    logger = wrapper._JointCsvLogger(env, str(path))
+    logger = script_launcher._JointCsvLogger(env, str(path))
 
     for global_step, episode_step in enumerate((1, 2, 0, 1), start=1):
         env.common_step_counter = global_step

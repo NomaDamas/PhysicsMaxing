@@ -15,22 +15,22 @@ import signal
 import sys
 from pathlib import Path
 
-from dexbench_arena.app_launch import DEXBENCH_KIT_ARGS, with_dexbench_kit_args
+from dexbench_arena import REPO_ROOT
+from dexbench_arena.app_launch import DEXBENCH_KIT_ARGS, prepare_crash_dumps, with_dexbench_kit_args
 from dexbench_arena.assets.physics_variants import apply_newton_usd_parse_guard
 from dexbench_arena.benchmark.protocol import launcher_hook_variables
 from dexbench_arena.evaluation.experiment_backend import experiment_run_collection_rows, experiment_run_command_line
 from dexbench_arena.variations.collection_rows import CollectionRows, install_collection_recording
 
 
-DEXBENCH_ROOT = Path(__file__).resolve().parents[2]
 ARENA_ROOT = Path(
-    os.environ.get("ISAACLAB_ARENA_PATH", DEXBENCH_ROOT / "submodule" / "isaaclab_arena")
+    os.environ.get("ISAACLAB_ARENA_PATH", REPO_ROOT / "submodule" / "isaaclab_arena")
 ).expanduser()
 ARENA_PACKAGE_DIR = ARENA_ROOT / "isaaclab_arena"
 ARENA_IM_SCRIPT_DIR = ARENA_PACKAGE_DIR / "scripts" / "imitation_learning"
 ARENA_EVAL_SCRIPT_DIR = ARENA_PACKAGE_DIR / "evaluation"
 ISAACLAB_ROOT = ARENA_ROOT / "submodules" / "IsaacLab"
-EXPERIMENT_CONFIG_DIR = DEXBENCH_ROOT / "scripts" / "evaluation" / "experiment_configs"
+EXPERIMENT_CONFIG_DIR = REPO_ROOT / "scripts" / "evaluation" / "experiment_configs"
 BENCHMARK_MANIFEST = EXPERIMENT_CONFIG_DIR / "benchmark" / "benchmark_manifest.json"
 COLLECTION_SCRIPTS = {"record_demos.py", "teleop.py"}
 """The scripts that take ``--collection_rows`` (``_take_collection_rows``)."""
@@ -134,7 +134,7 @@ def _refuse_launch_without_hooks(app_module) -> None:
                 f"{len(_AFTER_APP_LAUNCH)} DexBench post-launch hook(s) are queued, but this script starts Kit "
                 "through isaaclab.app.launch_simulation (IsaacLab#8090), not AppLauncher, so they would "
                 "never run: no recording provenance, no generation attempt log, no Newton annotate reset. "
-                "Fix _after_app_launch in scripts/imitation_learning/_dexbench_arena_script.py to run them once "
+                "Fix _after_app_launch in dexbench_arena.script_launcher to run them once "
                 "launch_simulation has started its launchers (wrap it, or isaaclab_physx.app.KitLauncher.__init__) "
                 "before taking an Isaac Lab with IsaacLab#8090."
             )
@@ -420,24 +420,10 @@ def _write_episode_records_of_recording(env) -> None:
 
     from dexbench_arena.recording.rerecord_metadata import episode_records_path, finish_episode_records, write_episode_records
 
-    from dexbench_arena.environments.manipulation.scene_environment_base import exported_demos
-
     recorders = env.cfg.recorders
     dataset = Path(recorders.dataset_export_dir_path) / f"{recorders.dataset_filename}.hdf5"
     path = write_episode_records(env, episode_records_path(dataset), job_name="record_demos")
-    exported = exported_demos(env)
     print(f"[DexBench Recording] episode records -> {path} (every take, discarded ones included)")
-    recorder_manager = env.recorder_manager
-    export = recorder_manager.export_episodes
-
-    def export_and_mark(*args, **kwargs) -> None:
-        count = recorder_manager.exported_successful_episode_count
-        export(*args, **kwargs)
-        count_after = recorder_manager.exported_successful_episode_count
-        if count_after > count:
-            exported[0] = f"demo_{count_after - 1}"
-
-    recorder_manager.export_episodes = export_and_mark
     close = env.close
 
     def close_after_the_last_row() -> None:
@@ -941,11 +927,12 @@ def _install_upstream_script_patches(script_name: str, *, patch_environment_cli:
     """The patches every upstream entrypoint gets before it runs, in launch order."""
 
     from dexbench_arena.contact_materials import validate_legacy_hand_friction_environment
-    from dexbench_arena.app_launch import stop_unneeded_viewport_rendering
+    from dexbench_arena.app_launch import install_sd_frame_barrier, stop_unneeded_viewport_rendering
 
     validate_legacy_hand_friction_environment()
     apply_newton_usd_parse_guard()
     _after_app_launch(stop_unneeded_viewport_rendering)
+    _after_app_launch(install_sd_frame_barrier)
     _install_stack_dump_signal()
     if patch_environment_cli:
         _register_dexbench_environments_with_arena(evaluation=evaluation, script_name=script_name)
@@ -1135,7 +1122,9 @@ def with_kit_args_first(argv: list[str], leading: tuple[str, ...] = DEXBENCH_KIT
     rest, given = _take_flag(argv, "--kit_args", has_value=True)
     values = [token.partition("=")[2] if token.startswith("--kit_args=") else token
               for token in given if token != "--kit_args"]
-    return ["--kit_args=" + with_dexbench_kit_args(" ".join(values), leading), *rest]
+    kit_args = with_dexbench_kit_args(" ".join(values), leading)
+    prepare_crash_dumps(kit_args)
+    return ["--kit_args=" + kit_args, *rest]
 
 
 def _head_runs_headless(head: list[str]) -> bool:
@@ -1310,11 +1299,12 @@ def _install_recording_provenance(head: list[str], env_name: str, tail: list[str
             replay_arguments,
             take_capture_source,
             warn_if_not_replayable,
+            with_teleop_episode_results,
             write_replay_sidecar,
         )
 
-        source, error = take_capture_source(DEXBENCH_ROOT)
-        warn_if_not_replayable(DEXBENCH_ROOT, source, error, recorder="record_demos")
+        source, error = take_capture_source(REPO_ROOT)
+        warn_if_not_replayable(REPO_ROOT, source, error, recorder="record_demos")
         dataset_file = _effective_flag_value(head, [], "--dataset_file") or "./datasets/dataset.hdf5"
         replay_args = replay_arguments([*head, env_name, *tail], env_name)
 
@@ -1361,7 +1351,7 @@ def _install_recording_provenance(head: list[str], env_name: str, tail: list[str
             if hooks is not None:
                 handler = with_episode_attributes(
                     handler, lambda episode: hooks.episode_attributes(live["env"], 0))
-            cfg.recorders.dataset_file_handler_class_type = handler
+            cfg.recorders.dataset_file_handler_class_type = with_teleop_episode_results(handler, cfg.episode_recorders)
             if episode_video_dir is not None:
                 from dexbench_arena.video.episode_video import install_episode_video
 
@@ -1394,7 +1384,7 @@ def _install_generation_provenance(head: list[str]) -> None:
         import dexbench_arena.isaaclab_interop as interop
         from dexbench_arena.recording.rerecord_metadata import as_built_metadata, file_sha256, take_capture_source
 
-        source, error = take_capture_source(DEXBENCH_ROOT)
+        source, error = take_capture_source(REPO_ROOT)
         if source is None:
             print(f"[generate_dataset] no code provenance for the generated data: {error}")
         source_sha256 = file_sha256(input_file) if input_file and Path(input_file).is_file() else None

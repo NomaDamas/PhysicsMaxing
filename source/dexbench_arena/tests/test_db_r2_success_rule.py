@@ -13,9 +13,12 @@ import torch
 wp = pytest.importorskip("warp")
 pytest.importorskip("isaaclab_arena.tasks.predicates.object_settling", exc_type=ImportError)
 
-from isaaclab.managers import SceneEntityCfg  # noqa: E402
+from isaaclab.managers import SceneEntityCfg, TerminationTermCfg  # noqa: E402
 from isaaclab_arena.tasks.predicates.object_settling import ObjectInitialRestPoseRecorder  # noqa: E402
 
+import test_progress_chains as progress  # noqa: E402
+
+from dexbench_arena.tasks.retrieve_from_clutter import DexBenchRetrieveFromClutterTask  # noqa: E402
 from dexbench_arena.layouts.db_r2_layout import (  # noqa: E402
     FC_260821_R2_BASKET_CENTER_HEIGHT_RANGE_M,
     FC_260821_R2_BASKET_FLOOR_TOP_Z_M,
@@ -134,3 +137,33 @@ def test_a_can_at_rest_for_90_percent_of_the_second_succeeds_and_a_moving_one_do
 def test_only_a_knocked_neighbour_fails_the_take(name, neighbor, succeeds):
     env, entities = _env()
     assert (_first_success_step(env, entities, neighbor=neighbor) == HZ) is succeeds, name
+
+
+def test_retrieval_reaches_full_progress_on_official_hold_with_a_nudged_neighbor():
+    target, neighbor = STRICT["object_cfg"].name, STRICT["neighbor_names"][0]
+    task = DexBenchRetrieveFromClutterTask(
+        object_name=target, object_center_offset_xyz=CAN_CENTER_OFFSET,
+        opening_plane_y_m=FC_260821_R2_FRIDGE_FRONT_PLANE_Y_M, extraction_clearance_m=0.02,
+        basket_center_xy=STRICT["basket_center_xy"], basket_center_halfsize_xy=STRICT["basket_center_halfsize_xy"],
+        basket_floor_z_m=STRICT["basket_floor_z_m"], center_height_range_m=STRICT["center_height_range_m"],
+        neighbor_names=[neighbor], max_neighbor_displacement_m=0.01,
+        workspace_xy_bounds=((0, 0), (5, 5)), object_dropped_min_z_m=0.4,
+        success_override=TerminationTermCfg(func=db_r2_target_placed, params=STRICT),
+    )
+    env = progress._Env(progress._Scene([target, neighbor]))
+    env.step_dt = 1 / HZ
+    episode = progress.ProgressEpisode(task, env)
+    env.scene[neighbor].place(NEIGHBOR_REST)
+    env.scene[target].place((2.5, 2.6, 0.95))
+    episode.step(0.0, steps=HZ)
+    env.scene[target].place((2.5, 2.6, 1.05))
+    episode.step(0.25)
+    env.scene[target].place((2.5, 2.3, 1.05))
+    episode.step(0.5)
+    env.scene[target].place((*CAN_IN_BASKET[:2], 1.05))
+    episode.step(0.75)
+
+    env.scene[neighbor].place((NEIGHBOR_REST[0], NEIGHBOR_REST[1] - 0.025, NEIGHBOR_REST[2]))
+    env.scene[target].place(CAN_IN_BASKET)
+    episode.step(0.75, steps=53)
+    episode.step(1.0, success=True)

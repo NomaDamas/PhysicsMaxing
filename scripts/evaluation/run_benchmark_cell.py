@@ -123,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     command = [sys.executable, str(HERE / "experiment_runner.py"), "--experiment_output_directory",
                str(args.output / ARENA_OUTPUT), "--experiment_config", str(args.output / COMPOSED),
-               *(["--record_camera_video"] if args.record_camera_video else []), *runner_args]
+               *(["--record_camera_video"] if args.record_camera_video else []),
+               f"--kit_args=--/crashreporter/dumpDir={args.output / 'crash_dumps'}", *runner_args]
     return subprocess.run(command, check=False).returncode
 
 

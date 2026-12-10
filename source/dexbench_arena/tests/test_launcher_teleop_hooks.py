@@ -5,24 +5,25 @@
 import os
 import runpy
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from dexbench_arena import PACKAGE_DIR
+
 from dexbench_arena.benchmark import model_run
 from dexbench_arena.benchmark.protocol import launcher_hook_variables
 
-SCRIPTS = Path(__file__).resolve().parents[3] / "scripts/imitation_learning"
 HOOKS = ("DEXBENCH_WATER", "DEXBENCH_WATER_ML", "DEXBENCH_HIDE_PRIMS", "DEXBENCH_RENDER_TRANSLUCENCY",
          "DEXBENCH_RENDER_REFLECTIONS", "DEXBENCH_RECORD_EXPORT_ON_RESET")
 
 
 def _helper(monkeypatch):
+    pytest.importorskip("isaaclab_arena.utils.isaaclab_utils.simulation_app")
     for name in launcher_hook_variables(os.environ):
         monkeypatch.delenv(name)
-    return runpy.run_path(str(SCRIPTS / "_dexbench_arena_script.py"))
+    return runpy.run_path(str(PACKAGE_DIR / "script_launcher.py"))
 
 
 def test_an_evaluation_refuses_the_teleop_hooks_and_a_session_installs_them(monkeypatch):

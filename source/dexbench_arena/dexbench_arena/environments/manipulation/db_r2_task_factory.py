@@ -21,7 +21,6 @@ from dexbench_arena.layouts.db_r2_layout import (
     FC_260821_R2_EXTRACTION_CLEARANCE_M,
     FC_260821_R2_FRIDGE_FRONT_PLANE_Y_M,
     FC_260821_R2_NEIGHBOR_DISPLACEMENT_COLLECTION_M,
-    FC_260821_R2_NEIGHBOR_DISPLACEMENT_STRICT_M,
     FC_260821_R2_NEIGHBOR_KNOCK_LATERAL_M,
     FC_260821_R2_NEIGHBOR_KNOCK_LIFT_M,
     FC_260821_R2_NEIGHBOR_TOPPLE_MAX_UP_ALIGNMENT,
@@ -134,7 +133,6 @@ def make_retrieve_beverage_from_clutter_task(environment, cfg: DexBenchRetailSto
 
     success_override = None
     episode_length_s = FC_260821_R2_EPISODE_LENGTH_S
-    max_neighbor_displacement_m = FC_260821_R2_NEIGHBOR_DISPLACEMENT_COLLECTION_M
     if cfg.success_tier == "strict":
         from isaaclab.managers import SceneEntityCfg, TerminationTermCfg
 
@@ -144,7 +142,6 @@ def make_retrieve_beverage_from_clutter_task(environment, cfg: DexBenchRetailSto
         if hold_s is None:
             hold_s = FC_260821_R2_STRICT_HOLD_S_DEFAULT
         hold_s = float(hold_s)
-        max_neighbor_displacement_m = FC_260821_R2_NEIGHBOR_DISPLACEMENT_STRICT_M
         success_override = TerminationTermCfg(
             func=db_r2_target_placed,
             params={
@@ -180,7 +177,7 @@ def make_retrieve_beverage_from_clutter_task(environment, cfg: DexBenchRetailSto
         basket_floor_z_m=FC_260821_R2_BASKET_FLOOR_TOP_Z_M,
         center_height_range_m=FC_260821_R2_BASKET_CENTER_HEIGHT_RANGE_M,
         neighbor_names=neighbor_names,
-        max_neighbor_displacement_m=max_neighbor_displacement_m,
+        max_neighbor_displacement_m=FC_260821_R2_NEIGHBOR_DISPLACEMENT_COLLECTION_M,
         workspace_xy_bounds=FC_260821_R2_WORKSPACE_XY_BOUNDS,
         object_dropped_min_z_m=FC_260821_R2_OBJECT_DROPPED_MIN_Z_M,
         wrong_pick_lift_m=FC_260821_R2_WRONG_PICK_LIFT_M,

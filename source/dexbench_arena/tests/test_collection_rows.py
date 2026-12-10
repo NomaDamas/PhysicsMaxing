@@ -5,13 +5,13 @@
 from __future__ import annotations
 
 import json
-import runpy
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("isaaclab_arena.variations.variation_replay_scheduler", reason="needs IsaacLab-Arena importable")
 
+from dexbench_arena.script_launcher import _take_collection_rows
 from isaaclab_arena.variations.recorded_variation_samples import load_rebuild_variation_record  # noqa: E402
 from isaaclab_arena.variations.variation_replay_scheduler import VariationReplayScheduler  # noqa: E402
 
@@ -27,7 +27,6 @@ from dexbench_arena.variations.collection_rows import (  # noqa: E402
     record_collection_row,
 )
 
-REPO = Path(__file__).resolve().parents[3]
 BASE = "dexbench_rby1_wuji2_joint.base_pose"
 CARTON = "target_carton.pose"
 
@@ -42,6 +41,9 @@ def _rows_file(path: Path, count: int = 3, seed: int = 8101) -> Path:
 class _Episode:
     success = None
 
+    def is_empty(self):
+        return False
+
 
 class _Recorder:
     """Isaac Lab's recorder manager as record_demos.py uses it: an export writes env_args, then the demo if it succeeded."""
@@ -49,9 +51,19 @@ class _Recorder:
     active_terms = ["actions"]
 
     def __init__(self):
-        self.exported_successful_episode_count = 0
+        self._dataset_file_handler = self
+        self.count = 0
         self.episode = _Episode()
         self.env_args: dict = {}
+
+    def add_env_args(self, values):
+        self.env_args.update(values)
+
+    def get_num_episodes(self):
+        return self.count
+
+    def write_episode(self, episode, demo_id=None, dataset_compression=True):
+        self.count += 1
 
     def get_ep_meta(self) -> dict:
         return {}
@@ -60,9 +72,9 @@ class _Recorder:
         return self.episode
 
     def export_episodes(self, env_ids=None):
-        self.env_args.update(self.get_ep_meta())
+        self.add_env_args(self.get_ep_meta())
         if self.episode.success:
-            self.exported_successful_episode_count += 1
+            self.write_episode(self.episode)
         self.episode = _Episode()
 
 
@@ -217,20 +229,18 @@ def test_a_dumps_run_fields_are_held_wherever_the_file_is_read_from(tmp_path, mo
 
 
 def test_the_wrapper_takes_the_rows_and_records_one_demo_per_row_left(tmp_path):
-    helper = runpy.run_path(str(REPO / "scripts/imitation_learning/_dexbench_arena_script.py"))
-    take = helper["_take_collection_rows"]
     path = str(_rows_file(tmp_path / "r3t1.jsonl", seed=42))
-    argv, rows = take("record_demos.py", ["--dataset_file", str(tmp_path / "d.hdf5"), "--collection_rows", path,
+    argv, rows = _take_collection_rows("record_demos.py", ["--dataset_file", str(tmp_path / "d.hdf5"), "--collection_rows", path,
                                          "--collection_first_row", "1", "dexbench_retail_v1_environment"])
     assert argv == ["--num_demos", "2", "--dataset_file", str(tmp_path / "d.hdf5"), "dexbench_retail_v1_environment"]
     assert (rows.path, rows.first_row, rows.rows) == (path, 1, 3)
     for argv, reason in ((["--num_demos", "0"], "1..3"), (["--num_demos", "4"], "1..3"),
                          (["--collection_rows", "other.jsonl"], "one file")):
         with pytest.raises(SystemExit, match=reason):
-            take("record_demos.py", ["--collection_rows", path, *argv, "dexbench_retail_v1_environment"])
+            _take_collection_rows("record_demos.py", ["--collection_rows", path, *argv, "dexbench_retail_v1_environment"])
     with pytest.raises(SystemExit, match="does not take --collection_rows"):
-        take("replay_demos.py", ["--collection_rows", path])
-    assert take("teleop.py", ["dexbench_retail_v1_environment"]) == (["dexbench_retail_v1_environment"], None)
+        _take_collection_rows("replay_demos.py", ["--collection_rows", path])
+    assert _take_collection_rows("teleop.py", ["dexbench_retail_v1_environment"]) == (["dexbench_retail_v1_environment"], None)
 
 
 def test_condition_rows_collection_starts_each_demo_from_the_row_its_session_recorded():

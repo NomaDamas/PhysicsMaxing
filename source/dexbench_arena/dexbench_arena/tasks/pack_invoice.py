@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import MISSING
+from functools import partial
 from typing import Any
 
 import torch
@@ -22,10 +23,12 @@ from dexbench_arena.contact_materials import HandContactMaterialCfg
 
 from dexbench_arena.deformables.newton_solver_slot import defer_initial_graph_capture
 from dexbench_arena.deformables.pack_invoice_runtime import attach_pack_invoice_sidecar
+from dexbench_arena.deformables.pack_invoice_setup import pack_invoice_sheet_count
 from dexbench_arena.deformables.pack_invoice_scene_randomization import PACK_INVOICE_INSTRUCTION
 from dexbench_arena.deformables.paper_stack import get_active_paper_stack
 from dexbench_arena.evaluation.replay_guards import deterministic_reset
-from dexbench_arena.tasks.task_termination import task_termination_cfg
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M
+from dexbench_arena.tasks.task_termination import best_candidate_progress, task_termination_cfg
 
 
 def _active_paper_stack():
@@ -53,11 +56,10 @@ def invoice_sheet_packed(
 ) -> torch.Tensor:
     """True when any paper sheet rests inside the open box's interior volume."""
 
-    num_envs = env.unwrapped.num_envs
-    device = env.unwrapped.device
-    stack = _active_paper_stack()
-    packed = stack.any_sheet_in_box(min_inside_frac=min_inside_frac, settle_speed_m_s=settle_speed_m_s)
-    return torch.full((num_envs,), packed, dtype=torch.bool, device=device)
+    base = env.unwrapped
+    packed = _active_paper_stack().sheets_in_box(min_inside_frac=min_inside_frac, settle_speed_m_s=settle_speed_m_s)
+    base._packed_invoice_sheets = torch.as_tensor(packed, device=base.device).expand(base.num_envs, -1)
+    return base._packed_invoice_sheets.any(dim=1)
 
 
 def invoice_sheet_dropped(
@@ -71,6 +73,39 @@ def invoice_sheet_dropped(
     stack = _active_paper_stack()
     dropped = stack.any_sheet_dropped(drop_height_m)
     return torch.full((num_envs,), dropped, dtype=torch.bool, device=device)
+
+
+def _sheet_centroids(env, stack):
+    """Read the particle buffer once for all candidate geometry in this tracker step."""
+    base = env.unwrapped
+    key = (stack, base.common_step_counter)
+    cached = getattr(base, "_invoice_sheet_centroids", None)
+    if cached is None or cached[0] != key:
+        base._invoice_sheet_centroids = (key, stack.sheet_centroids())
+    return base._invoice_sheet_centroids[1]
+
+
+def invoice_sheet_lifted(env, sheet_index: int, min_height_gain_m: float) -> torch.Tensor:
+    """Measure this sheet's lift from the drawn top of its own pile."""
+    stack = _active_paper_stack()
+    site = stack.sheet_site(sheet_index)
+    top = (site.base_z + stack.reset_offset_z + stack.cfg.drop_gap_m
+           + (site.num_sheets - 1) * stack.cfg.sheet_spacing_m)
+    lifted = _sheet_centroids(env, stack)[sheet_index, 2] > top + min_height_gain_m
+    return torch.full((env.num_envs,), bool(lifted), dtype=torch.bool, device=env.device)
+
+
+def invoice_sheet_over_box(env, sheet_index: int) -> torch.Tensor:
+    """Measure this centroid in the drawn box's frame, above its rim."""
+    stack = _active_paper_stack()
+    box = stack.box
+    x, y, z = box.to_box_frame(_sheet_centroids(env, stack)[sheet_index])
+    over = abs(x) < box.interior_half_x and abs(y) < box.interior_half_y and z >= box.rim_z
+    return torch.full((env.num_envs,), bool(over), dtype=torch.bool, device=env.device)
+
+
+def invoice_placement_accepted(env, sheet_index: int):
+    return env.unwrapped._packed_invoice_sheets[:, sheet_index]
 
 
 @configclass
@@ -146,7 +181,20 @@ class DexBenchPackInvoiceTask(TaskBase):
         return None
 
     def get_termination_cfg(self) -> TaskTerminationCfg:
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        sheet_count = pack_invoice_sheet_count(self.events_cfg.attach_paper.params["paper_args"])
+        stages = {
+            f"sheet_{i}": [
+                partial(invoice_sheet_lifted, sheet_index=i, min_height_gain_m=GRASP_HEIGHT_GAIN_M),
+                partial(invoice_sheet_over_box, sheet_index=i),
+                partial(invoice_placement_accepted, sheet_index=i),
+            ]
+            for i in range(sheet_count)
+        }
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit_criteria=[best_candidate_progress(
+                "pack_invoice", "Lift a sheet, carry it over the open box, then settle it inside.", stages)],
+        )
 
     def get_events_cfg(self) -> Any:
         return self.events_cfg

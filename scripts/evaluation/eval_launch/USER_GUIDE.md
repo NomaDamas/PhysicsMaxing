@@ -122,8 +122,8 @@ git clone --no-checkout <this repo> <tree> && cd <tree>
 git checkout --detach <commit>
 GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive submodule/isaaclab_arena
 ./scripts/download_assets.sh                          # assets/: the Hugging Face snapshot that reproducibility/assets.lock.json pins
-./scripts/download_datasets.sh --eval-conditions     # outputs/db_conditions/ (the frozen rows, each checked)
-                                                      # and outputs/db_h3_inputs/ (Hotel - Task 3's input package)
+./scripts/download_datasets.sh --eval-conditions     # outputs/db_conditions/ (the frozen rows, each checked,
+                                                      # and the start-state sets they name)
 git rev-parse HEAD > .source-commit                   # the commit the pods hold the tree to
 git ls-files ... | xargs sha256sum > SHA256SUMS       # every tracked file but the submodules' gitlinks
 ```
@@ -131,9 +131,11 @@ git ls-files ... | xargs sha256sum > SHA256SUMS       # every tracked file but t
 On the one cluster that built a tree this way (an AWS L40S cluster, at a commit whose `--eval-conditions` did not
 yet install Hotel - Task 3's inputs) it took about 17 min and 11 GB (clone 2 min, submodules 6 min, assets 4.5 min, frozen
 rows 3.5 min); every Hotel - Task 3 unit of that tree then failed at its start for want of
-`outputs/db_h3_inputs/manifest.json`. The launcher now refuses to plan a launch on a tree that lacks a file a planned
+`outputs/db_h3_inputs/manifest.json` (its starts now come in `outputs/db_conditions/db_h3_starts/`). The launcher now refuses to plan a launch on a tree that lacks a file a planned
 task reads (each planned cell's rows, and the runtime inputs a task's spec declares), naming the file and the command
-that installs it; `--plan-only` notes them. On Kubernetes, when this host sees `backend.k8s.tree_dir`, `--k8s-job`
+that installs it; `--plan-only` notes them. A runtime input that is a start-state set (DB-R1's
+`outputs/db_conditions/db_r1_layouts/eval`, DB-M5's `outputs/db_conditions/db_m5_piles`) must hold exactly the files
+`benchmark/frozen/inputs.json` pins, as `download_datasets.sh --eval-conditions` installs them. On Kubernetes, when this host sees `backend.k8s.tree_dir`, `--k8s-job`
 checks that tree the same way, and its `.source-commit`, before it writes the Job ("... lacks N files the planned tasks
 read ...: run ... in it", or "... is staged at <commit> ..."). `.source-commit` must hold the full commit: the pods
 refuse any other tree (`backend.k8s.commit`). A tree that differs from a staged one only under

@@ -259,8 +259,8 @@ def test_v1_written_out_or_left_to_the_default_is_the_same_plan(tmp_path, planne
 
 def test_a_launch_on_a_tree_without_a_planned_tasks_inputs_is_refused_before_anything_is_written(tmp_path, monkeypatch,
                                                                                                   staged_tree, capsys):
-    """A tree staged with the rows but not DB-H3's input package had every H3 unit fail at its start (2026-11-08): the
-    planner refuses such a tree, naming the file and the command that installs it."""
+    """A tree staged with the rows but not DB-H3's inputs had every H3 unit fail at its start (2026-11-08): the
+    planner refuses such a tree, naming the start-state set and the command that installs it."""
     import shutil
 
     from eval_launch import launch
@@ -269,19 +269,39 @@ def test_a_launch_on_a_tree_without_a_planned_tasks_inputs_is_refused_before_any
     shutil.copytree(staged_tree, tree)
     h3_inputs = json.loads(plan.MANIFEST.read_text())["tasks"]["h3"]["runtime_inputs"]
     for path in h3_inputs:
-        (tree / path).unlink()
+        shutil.rmtree(tree / path)
     monkeypatch.setattr(launch, "TREE", tree)
     path = tmp_path / "eval.yaml"
     path.write_text(json.dumps({**_config(tasks=["h3"], output=str(tmp_path / "launch")),
                                 "servers": {"recipe": {"command": "serve --port {port}"}}}))
-    with pytest.raises(SystemExit, match="db_h3_inputs/manifest.json.*--eval-conditions"):
+    with pytest.raises(SystemExit, match="db_h3_starts.*--eval-conditions"):
         launch.main([str(path), "--start"])
     assert not (tmp_path / "launch" / "plan.json").exists()
     assert launch.main([str(path), "--plan-only"]) == 0 and "--eval-conditions" in capsys.readouterr().out
     for missing in h3_inputs:
-        (tree / missing).parent.mkdir(parents=True, exist_ok=True)
-        (tree / missing).touch()
+        shutil.copytree(staged_tree / missing, tree / missing)
     assert launch.main([str(path), "--start"]) == 0
+
+
+def test_a_tree_without_the_start_state_set_a_task_reads_is_refused(tmp_path, staged_tree):
+    """A tree staged with DB-R1's rows but not its layout set (r1_layouts) passed the plan, and every R1 unit on it
+    failed at its start: the planner refuses it, naming the set and the command that installs it, and refuses a set
+    whose files are not the pinned ones; the pinned set plans."""
+    import shutil
+
+    tree = tmp_path / "tree"
+    shutil.copytree(staged_tree, tree)
+    layouts = "outputs/db_conditions/db_r1_layouts/eval"
+    states = plan.task_states(MANIFEST, _config(tasks=["r1"]))
+    shutil.rmtree(tree / layouts, ignore_errors=True)
+    with pytest.raises(ValueError, match=f"{layouts}.*scripts/download_datasets.sh --eval-conditions"):
+        plan.check_inputs(MANIFEST, states, tree)
+    (tree / layouts).mkdir(parents=True)
+    (tree / layouts / "other.json").write_text("{}\n")
+    with pytest.raises(ValueError, match=layouts):
+        plan.check_inputs(MANIFEST, states, tree)
+    (tree / layouts / "other.json").rename(tree / layouts / "stand_in.json")
+    plan.check_inputs(MANIFEST, states, tree)
 
 
 def test_a_kubernetes_launch_is_checked_against_its_staged_tree_before_the_job_is_written(tmp_path, staged_tree,
@@ -297,7 +317,7 @@ def test_a_kubernetes_launch_is_checked_against_its_staged_tree_before_the_job_i
     shutil.copytree(staged_tree, tree)
     h3_inputs = json.loads(plan.MANIFEST.read_text())["tasks"]["h3"]["runtime_inputs"]
     for path in h3_inputs:
-        (tree / path).unlink()
+        shutil.rmtree(tree / path)
     config = filled(plan.load_config(PACKAGE_DIR / "examples/kubernetes.yaml"))
     config.update(tasks=["h3"], output=str(tmp_path / "volume/launch"))
     config["backend"]["k8s"]["tree_dir"] = str(tree)
@@ -307,11 +327,10 @@ def test_a_kubernetes_launch_is_checked_against_its_staged_tree_before_the_job_i
     assert f"note: {tree} lacks 1 files" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         launch.main([str(path), "--k8s-job", str(tmp_path / "job")])
-    assert re.search(r"db_h3_inputs/manifest.json.*--eval-conditions", capsys.readouterr().err)
+    assert re.search(r"db_h3_starts.*--eval-conditions", capsys.readouterr().err)
     assert not (tmp_path / "job").exists()
     for path_ in h3_inputs:
-        (tree / path_).parent.mkdir(parents=True, exist_ok=True)
-        (tree / path_).touch()
+        shutil.copytree(staged_tree / path_, tree / path_)
     (tree / ".source-commit").write_text("0" * 40 + "\n")
     with pytest.raises(SystemExit):
         launch.main([str(path), "--k8s-job", str(tmp_path / "job")])

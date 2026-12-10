@@ -10,9 +10,11 @@ from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.managers import SceneEntityCfg
 from isaaclab_arena.relations.physics_settle_params import PhysicsSettleParams
 from isaaclab_arena.tasks.predicates.object_settling import get_object_initial_rest_state, objects_settled
-
-from dexbench_arena.tasks.predicates.object_state import get_env, get_root_lin_vel_w, get_root_pos_w
 from isaaclab_arena.tasks.predicates.spatial import object_is_above_height
+from isaaclab_arena.utils.bounding_box import AxisAlignedBoundingBox
+
+from dexbench_arena.tasks.predicates.geometry import object_center_env, root_quat_w
+from dexbench_arena.tasks.predicates.object_state import get_env, get_root_lin_vel_w, get_root_pos_w
 
 RestGates = tuple[float, float]
 """``(linear m/s, angular rad/s)`` speed gates below which an object counts as at rest."""
@@ -153,6 +155,34 @@ def objects_within_rest_displacement(
 
 objects_within_spawn_displacement = objects_within_rest_displacement
 """Alias of :func:`objects_within_rest_displacement`; the reference is the recorded rest pose."""
+
+
+def object_center_lifted_from_rest(env, object_name: str, center_local, min_height_gain_m: float,
+                                   rest_gates: RestGates | None = None) -> torch.Tensor:
+    """Lift of the geometric centre from its first settled centre in each lane of this episode."""
+    center = object_center_env(env, object_name, center_local)
+    return _point_lifted_from_rest(env, object_name, "geometric_center", center, min_height_gain_m, rest_gates)
+
+
+def object_bottom_lifted_from_rest(env, object_name: str, collision_bounds, min_height_gain_m: float) -> torch.Tensor:
+    """Measure lift at the lowest rotated collision-box corner relative to its first settled height."""
+    base = get_env(env)
+    box = AxisAlignedBoundingBox(tuple(collision_bounds[0]), tuple(collision_bounds[1])).to(base.device)
+    rotated = box.rotated_by_quat(root_quat_w(base, object_name))
+    bottom = get_root_pos_w(base, object_name) - base.scene.env_origins + rotated.min_point
+    return _point_lifted_from_rest(base, object_name, "collision_bottom", bottom, min_height_gain_m)
+
+
+def _point_lifted_from_rest(env, object_name, point_name, position, min_height_gain_m, rest_gates=None):
+    base = get_env(env)
+    recorder = base.object_initial_rest_pose_recorder
+    reference = f"{object_name}:{point_name}"
+    rest, recorded = recorder.get(reference)
+    if not bool(recorded.all()):
+        settled = record_rest_poses(base, [object_name], rest_gates)
+        recorder.record(reference, position, settled)
+        rest, recorded = recorder.get(reference)
+    return recorded & (position[:, 2] > rest[:, 2] + min_height_gain_m)
 
 
 def any_object_lifted_from_rest(

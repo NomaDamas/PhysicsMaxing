@@ -36,3 +36,14 @@ def add_declared_recorder_term(env_cfg, name: str, term: RecorderTermCfg) -> Non
     recorders = getattr(env_cfg, "recorders", None)
     if recorders is not None and hasattr(recorders, "record_post_step_processed_actions"):
         env_cfg.recorders = _with_declared_term(recorders, name, term)
+
+
+def with_declared_recorder_term(previous, name: str, term: RecorderTermCfg):
+    """Add a per-step term after the preceding env callback has configured dataset recording."""
+    def callback(env_cfg):
+        if previous is not None:
+            env_cfg = previous(env_cfg) or env_cfg
+        add_declared_recorder_term(env_cfg, name, term.copy())
+        return env_cfg
+
+    return callback

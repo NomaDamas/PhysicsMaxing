@@ -53,14 +53,14 @@ def test_success_is_the_predicate_now_and_partial_credit_never_gates_it():
         ((T, F), (F, T), (F, F)),
         ((F, T), (F, F), (F, F)),
     ]
+    scores = [(0, 1/3), (1, 2/3), (1, 2/3), (1, 1)]
     for step, (ok, lifted, over) in enumerate(script, start=1):
         env.ok, env.lifted, env.over = (torch.tensor(v) for v in (ok, lifted, over))
         env.episode_length_buf[:] = step
         tracker.step(env, step_index=env.episode_length_buf.clone())
         assert tracker.is_complete().tolist() == list(ok)
-    states = tracker.get_state()
-    assert [s.overall_score for s in states] == [0.0, 1.0]
-    assert [s.criteria_by_name["carry"].is_complete for s in states] == [False, True]
+        assert [state.overall_score for state in tracker.get_state()] == pytest.approx(scores[step - 1])
+    assert [(e.sequence_name, e.step) for e in tracker.get_events()[0] if e.criteria_name == "carry"] == [("accepted", 2)]
 
 
 def test_without_partial_credit_the_success_criteria_carries_the_score():

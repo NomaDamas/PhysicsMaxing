@@ -15,6 +15,7 @@ from isaaclab_arena.environments.arena_environment_factory import ArenaEnvironme
 from isaaclab_arena.hydra.typed_experiment_loader import load_arena_experiment_from_yaml  # noqa: E402
 from isaaclab_arena.policy.policy_base import PolicyCfg  # noqa: E402
 
+from dexbench_arena import script_launcher
 from dexbench_arena.evaluation.experiment_backend import (  # noqa: E402
     experiment_run_presets,
     refuse_experiment_mimic_runs,
@@ -113,13 +114,10 @@ def test_a_legacy_json_experiment_is_left_alone(tmp_path):
 def test_a_collection_takes_its_environment_from_the_experiment_run():
     """``record_demos.py ... --experiment db_r2_collect.yaml --run tc1`` builds the Run's environment,
     the launcher keeping the flags before the pair and the IK twin given after it replacing the Run's."""
-    import runpy
-    from pathlib import Path
 
-    helper = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts/imitation_learning/_dexbench_arena_script.py"))
     argv = ["--viz", "kit", "--dataset_file", "d.hdf5", "--experiment", "db_r2_collect.yaml", "--run", "tc1",
             "--embodiment", "dexbench_rby1_wuji2", "--teleop_device", "openxr"]
-    assert helper["expand_experiment_run"](argv) == [
+    assert script_launcher.expand_experiment_run(argv) == [
         "--viz", "kit", "--dataset_file", "d.hdf5", "--presets", "newton",
         "dexbench_retail_v1_environment", "--arm_mode", "dual_arm", "--task", "retrieve_beverage_from_clutter",
         "--scene_layout", "fc_260821", "--anchor", "Fridge", "--start_pose", "teleop_home",
@@ -132,13 +130,13 @@ def test_a_collection_takes_its_environment_from_the_experiment_run():
     ]
     joined = [token for token in argv if token not in ("--experiment", "db_r2_collect.yaml")]
     joined.insert(4, "--experiment=db_r2_collect.yaml")
-    assert helper["expand_experiment_run"](joined) == helper["expand_experiment_run"](argv)
+    assert script_launcher.expand_experiment_run(joined) == script_launcher.expand_experiment_run(argv)
     with pytest.raises(SystemExit, match="followed by --run <name>"):
-        helper["expand_experiment_run"](["--experiment=db_r2_collect.yaml", "--run=tc1"])
-    lab_argv, _, env_name, tail = helper["_compute_lab_argv"]("record_demos.py", helper["expand_experiment_run"](argv))
+        script_launcher.expand_experiment_run(["--experiment=db_r2_collect.yaml", "--run=tc1"])
+    lab_argv, _, env_name, tail = script_launcher._compute_lab_argv("record_demos.py", script_launcher.expand_experiment_run(argv))
     assert env_name == "dexbench_retail_v1_environment" and "--no-reset_sim_buffer_each_episode" in lab_argv
     assert tail[-4:] == ["--embodiment", "dexbench_rby1_wuji2", "--teleop_device", "openxr"]
-    l2 = helper["expand_experiment_run"](["--experiment", "db_l2_collect.yaml", "--run", "train_1",
+    l2 = script_launcher.expand_experiment_run(["--experiment", "db_l2_collect.yaml", "--run", "train_1",
                                           "cage_l2_package.pose.enabled=false"])
     assert l2[l2.index("--cage_box_alt_scales") + 1] == "0.85,1.15"
     assert l2[-4:] == ["cage_l2_package.cage_stack.enabled=true", "cage_l2_package.cage_stack.sampler_cfg.low=[0.0,0.0,-0.01]",
@@ -164,20 +162,18 @@ def test_a_false_field_is_the_negative_flag_and_a_mapping_is_refused(tmp_path):
 def test_a_collection_run_names_the_rows_it_is_collected_from():
     """DB-R3's collect Runs replay their carton's batch-0 dump (environment_builder.recorded_variation_samples_path):
     the wrapper passes it as --collection_rows; a file on the command line (another batch's) replaces it."""
-    import runpy
     from pathlib import Path
 
     from dexbench_arena.evaluation.experiment_backend import experiment_run_collection_rows
 
     repo = Path(__file__).resolve().parents[3]
-    helper = runpy.run_path(str(repo / "scripts/imitation_learning/_dexbench_arena_script.py"))
     rows = "outputs/db_conditions/db_r3_collect/batch_0/dexbench_retail_e1_fc_r3t2.jsonl"
     configs = repo / "scripts/evaluation/experiment_configs"
     assert experiment_run_collection_rows(configs / "db_r3_collect.yaml", "r3t2") == rows
     assert experiment_run_collection_rows(configs / "db_r2_collect.yaml", "tc1") is None
     argv = ["--viz", "kit", "--experiment", "db_r3_collect.yaml", "--run", "r3t2", "--embodiment", "dexbench_rby1_wuji2"]
-    expanded = helper["expand_experiment_run"](argv)
+    expanded = script_launcher.expand_experiment_run(argv)
     assert expanded[:4] == ["--collection_rows", rows, "--viz", "kit"]
     batch_1 = rows.replace("batch_0", "batch_1")
-    replaced = helper["expand_experiment_run"](["--collection_rows", batch_1, *argv])
+    replaced = script_launcher.expand_experiment_run(["--collection_rows", batch_1, *argv])
     assert replaced.count("--collection_rows") == 1 and replaced[replaced.index("--collection_rows") + 1] == batch_1

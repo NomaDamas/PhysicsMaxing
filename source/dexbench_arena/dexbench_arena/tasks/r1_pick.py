@@ -3,10 +3,11 @@
 """DB-R1: pick any one fruit of the instructed kind from a pile; keep all other fruit on the tray."""
 
 from dataclasses import MISSING
+from functools import partial
 
 import torch
 import warp as wp
-from isaaclab.managers import TerminationTermCfg
+from isaaclab.managers import SceneEntityCfg, TerminationTermCfg
 from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils.configclass import configclass
 from isaaclab.utils.math import matrix_from_quat, quat_apply
@@ -16,11 +17,12 @@ from isaaclab_arena.tasks.task_base import TaskBase
 from dexbench_arena.contact_materials import WUJI_GRASP_CONTACT_MATERIAL
 from dexbench_arena.tasks import r1_rules
 from dexbench_arena.tasks.r1_clutter import R1_TASK_DESCRIPTION
-from dexbench_arena.tasks.predicates.geometry import root_quat_w
+from dexbench_arena.tasks.predicates.geometry import object_center_over_region, root_quat_w
 from dexbench_arena.tasks.predicates.hold import sustained, sustained_count
 from dexbench_arena.tasks.predicates.object_state import get_env, get_root_pos_w, get_root_lin_vel_w, get_root_ang_vel_w
+from dexbench_arena.tasks.predicates.rest import GRASP_HEIGHT_GAIN_M, object_center_lifted_from_rest
 from dexbench_arena.tasks.predicates.status import publish
-from dexbench_arena.tasks.task_termination import task_termination_cfg
+from dexbench_arena.tasks.task_termination import best_candidate_progress, task_termination_cfg
 
 
 def state(env, objects, fruit_id, rules, hand_sensor_names=()):
@@ -57,7 +59,9 @@ def _evaluate(base, objects, fruit_id, rules, hand_sensor_names):
 
 def success(env, objects, fruit_id, rules, hand_sensor_names=(), hold_time_s=1.0):
     masks = state(env, objects, fruit_id, rules, hand_sensor_names)
-    held = sustained(env, masks['candidates'], hold_time_s, 'r1:candidates').any(-1)
+    held_by_fruit = sustained(env, masks['candidates'], hold_time_s, 'r1:candidates')
+    get_env(env)._r1_accepted_fruit = held_by_fruit
+    held = held_by_fruit.any(-1)
     publish(env, 'db_r1', r1_rules.operator_status(masks, held, sustained_count(env, 'r1:candidates'),
                                                    get_env(env).step_dt, hold_time_s))
     return held
@@ -65,6 +69,11 @@ def success(env, objects, fruit_id, rules, hand_sensor_names=(), hold_time_s=1.0
 
 def failure(env, objects, fruit_id, rules, hand_sensor_names=()):
     return state(env, objects, fruit_id, rules, hand_sensor_names)['failed']
+
+
+def fruit_placement_accepted(env, fruit_index: int):
+    """The named fruit completed its own official dwell this step."""
+    return get_env(env)._r1_accepted_fruit[:, fruit_index]
 
 
 @configclass
@@ -124,7 +133,26 @@ class R1PickTask(TaskBase):
         return self.scene_cfg
 
     def get_termination_cfg(self):
-        return task_termination_cfg(self.episode_length_s, self.termination_cfg)
+        success = self.termination_cfg.success
+        rules = success.params['rules']
+        lo, hi = rules['basket_bounds']
+        stages = {}
+        for index, obj in enumerate(self.objects):
+            if obj['fruit_id'] != success.params['fruit_id']:
+                continue
+            name = obj['name']
+            stages[name] = [
+                partial(object_center_lifted_from_rest, object_name=name, center_local=obj['center_local'],
+                        min_height_gain_m=GRASP_HEIGHT_GAIN_M, rest_gates=rules['still_gates']),
+                partial(object_center_over_region, object_cfg=SceneEntityCfg(name),
+                        object_center_offset_xyz=obj['center_local'], xy_bounds=(lo[:2], hi[:2]), min_z_m=lo[2]),
+                partial(fruit_placement_accepted, fruit_index=index),
+            ]
+        return task_termination_cfg(
+            self.episode_length_s, self.termination_cfg,
+            partial_credit_criteria=[best_candidate_progress(
+                'r1_pick', 'Lift the requested fruit, carry it over the basket, then complete its placement.', stages)],
+        )
 
     def get_events_cfg(self):
         return None

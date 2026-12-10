@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from types import SimpleNamespace
 
@@ -16,6 +17,9 @@ pytest.importorskip("isaaclab_arena.tasks.predicates.object_settling", exc_type=
 from isaaclab.managers import SceneEntityCfg  # noqa: E402
 from isaaclab_arena.tasks.predicates.object_settling import ObjectInitialRestPoseRecorder  # noqa: E402
 
+from test_progress_chains import ProgressEpisode, _Env as ProgressEnv, _Scene as ProgressScene  # noqa: E402
+
+from dexbench_arena import script_launcher
 from dexbench_arena.tasks.predicates import status  # noqa: E402
 from dexbench_arena.layouts.e1_retail_fc_layout import (  # noqa: E402
     FC_260821_R3_NEIGHBOR_ALONG_AXIS,
@@ -140,17 +144,10 @@ def test_a_released_carton_that_tipped_over_is_not_a_success():
 
 def test_a_session_prints_what_the_term_saw_twice_a_second(capsys):
     """record_demos.py and teleop.py print the term's parts as one JSON line per half second of sim time."""
-    import importlib
-    import json
-    import sys
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "imitation_learning"))
-    script = importlib.import_module("_dexbench_arena_script")
     env = _env(hand_force_n=0.2, wrist_out_m=0.06)
     _first_success_step(env, steps=3)
     env.step = lambda action: None
-    script._print_task_status(env)
+    script_launcher._print_task_status(env)
     for _ in range(HZ):
         env.step(None)
     lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[DexBench status] ")]
@@ -183,16 +180,37 @@ def test_a_toppled_or_fallen_neighbour_ends_the_episode():
     assert not bool(db_r3_neighbor_toppled_or_fallen(env, ["n0"], **terms)[0])
 
 
-def test_the_task_ends_the_episode_on_a_toppled_neighbour_only_when_it_has_the_rule():
-    def failures(knock):
-        task = DexBenchPlaceInSlotTask(
-            object_name="target_carton", object_center_offset_xyz=(0.0, 0.0, 0.025), slot_center_xy=SLOT,
-            slot_center_halfsize_xy=(0.010, 0.010), object_half_extents_xy=(0.025, 0.07), shelf_top_z_m=1.0,
-            center_height_range_m=(0.002, 0.037), workspace_xy_bounds=((0.0, 0.0), (2.0, 2.0)),
-            object_dropped_min_z_m=0.3, front_plane_xy=(SLOT[0] + HALF_DEPTH, SLOT[1]), outward_xy=(1.0, 0.0),
-            neighbor_names=["n0"], neighbor_reference_m=0.005, neighbor_knock=knock)
-        return task.get_termination_cfg().failures
+def _slot_task(knock=None):
+    return DexBenchPlaceInSlotTask(
+        object_name="target_carton", object_center_offset_xyz=(0.0, 0.0, 0.025), slot_center_xy=SLOT,
+        slot_center_halfsize_xy=(0.010, 0.010), object_half_extents_xy=(0.025, 0.07), shelf_top_z_m=1.0,
+        center_height_range_m=(0.002, 0.037), workspace_xy_bounds=((0.0, 0.0), (2.0, 2.0)),
+        object_dropped_min_z_m=0.3, front_plane_xy=(SLOT[0] + HALF_DEPTH, SLOT[1]), outward_xy=(1.0, 0.0),
+        neighbor_names=["n0"], neighbor_reference_m=0.005, neighbor_knock=knock)
 
-    term = failures(KNOCK)["neighbor_toppled"]
+
+def test_a_brief_seat_earns_three_stages_and_full_credit_waits_for_the_hold():
+    env = ProgressEnv(ProgressScene(["target_carton", "n0"]))
+    env.step_dt = 1 / 60
+    run = ProgressEpisode(_slot_task(KNOCK), env)
+    carton = env.scene["target_carton"]
+    env.scene["n0"].place(NEIGHBOUR_REST)
+    carton.place((0.7, 0.5, 0.9))
+    run.step(0)
+    carton.place((0.7, 0.5, 1.1))
+    run.step(0.25)
+    carton.place((*SLOT, 1.1))
+    run.step(0.5)
+    carton.place((*SLOT, 1.0))
+    run.step(0.75, steps=2)
+    carton.place((*SLOT, 1.1))
+    run.step(0.75)
+    carton.place((*SLOT, 1.0))
+    run.step(0.75, steps=59)
+    run.step(1.0, success=True)
+
+
+def test_the_task_ends_the_episode_on_a_toppled_neighbour_only_when_it_has_the_rule():
+    term = _slot_task(KNOCK).get_termination_cfg().failures["neighbor_toppled"]
     assert term.func is db_r3_neighbor_toppled_or_fallen and term.params["max_drop_m"] == FC_260821_R3_NEIGHBOR_MAX_DROP_M
-    assert "neighbor_toppled" not in failures(None)
+    assert "neighbor_toppled" not in _slot_task().get_termination_cfg().failures

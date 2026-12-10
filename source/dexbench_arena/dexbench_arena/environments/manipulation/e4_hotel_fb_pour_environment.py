@@ -87,6 +87,17 @@ class DexBenchHotelFBE4PourEnvironment(
         """The station's glass render settings, when the station is built."""
         return POUR_RENDER_SETTINGS if cfg.idealisk_pour else None
 
+    def build(self, cfg: DexBenchHotelFBE4PourEnvironmentCfg):
+        environment = super().build(cfg)
+        if cfg.task == LIFT_AND_POUR_TASK_NAME and not cfg.record_settle:
+            from dexbench_arena.embodiments.recorder_terms import with_declared_recorder_term
+            from dexbench_arena.tasks.lift_and_pour import PourWaterRecorderCfg
+
+            environment.env_cfg_callback = with_declared_recorder_term(
+                environment.env_cfg_callback, "record_pour_water", PourWaterRecorderCfg()
+            )
+        return environment
+
     def build_scene(self, cfg: DexBenchHotelFBE4PourEnvironmentCfg) -> Scene:
         return build_e4_hotel_fb_scene(
             self.asset_registry,
