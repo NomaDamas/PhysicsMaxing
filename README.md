@@ -1,3 +1,79 @@
+# Ralphthon participant guide
+
+On December 15, 2026, your team will adapt a shared OpenWAM policy for three DexBench tasks. Start with the pass-through policy in `submission/wrapper.py`. After the deadline the organizers run your submitted commit on the same private starts as the other teams and report success and stage progress for each task. Event results are scored separately from the public DexBench leaderboard.
+
+| Task | Objective | Public Train run | Public seed |
+| --- | --- | --- | ---: |
+| R2 | Retrieve the requested beverage from a crowded shelf | `tc1_mf3` | 6224796 |
+| L1 | Sort the required bags from the moving conveyor into the tote | `train_a` | 9393571 |
+| M5 | Place a part into the empty compartment of a moving kit box | `bolt_m24` | 6725162 |
+
+Each sample replays one frozen start. The participant image resolves the track’s checkpoint alias and records the exact model revision and checksum in the run manifest. Keep generated run outputs outside your team repository. The track definition passes a run name and the half-open slice `[0, 1]` to the existing DexBench `v1` evaluator. It verifies the public assets and frozen rows before running. [Track definition](hackathon/track.json)
+
+### Connect and start your wrapper
+
+Use the SSH command or alias supplied for your team. Run the remaining commands **inside your assigned participant container**. It includes the evaluator at `/participant/DexBench`, read-only evaluation inputs, the OpenWAM client and a writable output mount.
+
+```sh
+ssh TEAM_SSH_ALIAS
+```
+
+Make a writable checkout of the public event branch. Start your team branch at the exact revision in your participant image.
+
+```sh
+git clone --single-branch --branch hackathon/ralphthon-2026-12 \
+    https://github.com/RLWRLD/DexBench.git "$HOME/ralphthon"
+cd "$HOME/ralphthon"
+git switch -c team-entry "$(git -C /participant/DexBench rev-parse HEAD)"
+```
+
+The organizer supplies the shared server endpoint and mounts its token. If the SSH shell needs these settings, replace the placeholders below with your assigned URL and **file path**. The health check in the launch script verifies the remote model's camera and action contract. Your wrapper listens on loopback port 5818 and authenticates the simulator with the separate local token created by the participant image.
+
+```sh
+# Use the settings already provided, or set them for this shell:
+# export E2_OPENWAM_URL='http://<assigned-openwam-host>:5816'
+# export E2_OPENWAM_TOKEN_FILE='/path/to/mounted/team-token'
+cd "$HOME/ralphthon"
+bash hackathon/serve.sh
+```
+
+Leave this shell running. After editing `submission/wrapper.py`, stop the wrapper with Ctrl-C and run the last command again. [Policy contract and event rules](AGENTS.md)
+
+### Run the public samples
+
+Open a second SSH session to the same participant container. Run these commands from the image's evaluator checkout. Use a fresh output directory each time.
+
+```sh
+cd /participant/DexBench
+OUT=$(mktemp -d /output/ralphthon.XXXXXX)
+for task in r2 l1 m5; do
+    /isaac-sim/python.sh hackathon/sample.py "$task" "$OUT/$task" || break
+done
+```
+
+For a preparation-only check, run `/isaac-sim/python.sh hackathon/sample.py r2 "$OUT/r2-prep" --prepare_only`. This writes the composed configuration and run manifest without starting the simulator or calling the policy.
+
+A completed sample prints success and progress. Read the terminal verdict and recorded stage events in `$OUT/<task>/arena/<run>/episode_results_rebuild0.jsonl`. The four camera videos and the HDF5 trajectory are beside it. The file `$OUT/<task>/inventory.json` lists the output artifacts with their hashes.
+
+### Submit your final commit
+
+Push your team branch to a repository the organizers can read. Replace the placeholder with **your team's** repository URL. Include any helpers imported by your wrapper under `submission/`.
+
+```sh
+cd "$HOME/ralphthon"
+git add submission/
+git diff --cached
+git commit -m "Submit team policy"
+git remote add team 'https://github.com/<team>/<repository>.git'
+git push -u team team-entry
+git rev-parse HEAD
+git ls-remote team refs/heads/team-entry
+```
+
+The two SHAs must match. Send the organizers your team name, repository URL and full 40-character SHA through the event submission channel. To submit the unchanged starter, skip the add and commit steps and push the existing commit.
+
+---
+
 <h1 align="center">DexBench</h1>
 <p align="center"><strong>Measuring dexterity where it matters.</strong></p>
 <p align="center">
