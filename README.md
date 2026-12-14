@@ -18,13 +18,13 @@ Use the SSH command or alias supplied for your team. Run the remaining commands 
 ssh TEAM_SSH_ALIAS
 ```
 
-Make a writable checkout of the public event branch. Start your team branch at the exact revision in your participant image.
+Make a writable checkout of the public event branch and start your team branch from its latest commit, so your checkout has the current rules in `AGENTS.md`.
 
 ```sh
 git clone --single-branch --branch hackathon/ralphthon-2026-12 \
     https://github.com/RLWRLD/DexBench.git "$TEAM_DIR/ralphthon"
 cd "$TEAM_DIR/ralphthon"
-git switch -c team-entry "$(git -C /participant/DexBench rev-parse HEAD)"
+git switch -c team-entry
 ```
 
 The container already holds the shared server's URL and credentials, and login shells load them. The health check in the launch script verifies the remote model's camera and action contract. Your wrapper listens on loopback port 5818 and authenticates the simulator with the separate local token created by the participant image.
