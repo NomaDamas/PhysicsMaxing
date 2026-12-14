@@ -56,7 +56,7 @@ A completed sample prints success, progress and the run's real-time ratio R. Rea
 
 ### Submit your final commit
 
-Push your team branch to a repository the organizers can read. Replace the placeholder with **your team's** repository URL. Include any helpers imported by your wrapper under `submission/`.
+Push your team branch `team-entry` to a **public** GitHub repository; private repositories are not scored. Register the repository URL with the organizers in the morning. Replace the placeholder with **your team's** repository URL. Include any helpers imported by your wrapper under `submission/`.
 
 ```sh
 cd "$TEAM_DIR/ralphthon"
@@ -69,7 +69,19 @@ git rev-parse HEAD
 git ls-remote team refs/heads/team-entry
 ```
 
-The two SHAs must match. Send the organizers your team name, repository URL and full 40-character SHA through the event submission channel. To submit the unchanged starter, skip the add and commit steps and push the existing commit.
+The two SHAs must match. At 15:30 the organizers record the head of `team-entry` in every registered repository and score that commit; pushes after 15:30 are not used. Each team gets its recorded SHA to confirm. To submit the unchanged starter, skip the add and commit steps and push the existing commit. Questions go to the operations desk or the Discord channel #운영-질문.
+
+### How the final run works
+
+At 15:30 the organizers stop the team containers. Nothing in your container is used for scoring: not your `$TEAM_DIR` volume, not `/tmp`, not packages you installed or processes you left running. Each submitted commit is cloned fresh onto a separate organizer container started from the same image, and `submission/wrapper.py` runs there as an unprivileged user without GPU access, with the OpenWAM client and an organizer `OPENAI_API_KEY` in its environment.
+
+If the wrapper imports a package the image does not have (the image has no `openai` package, for example), list it in `submission/requirements.txt`. The scorer installs that file with pip into an empty folder before the run; if the install fails, the run scores 0. Check before you submit that the file installs on its own:
+
+```sh
+rm -rf /tmp/reqcheck && /usr/bin/python3 -m pip install --target /tmp/reqcheck -r submission/requirements.txt
+```
+
+There is no interim evaluation. The five public starts per task are the only runs before the deadline; the final run uses 20 private starts per task.
 
 ---
 
