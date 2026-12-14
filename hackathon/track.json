@@ -5,8 +5,8 @@
   "eval_version": "v1",
   "cell": "train",
   "tasks": {
-    "r2": {"tc1_mf3": [0, 1]},
-    "l1": {"train_a": [0, 1]},
-    "m5": {"bolt_m24": [0, 1]}
+    "r2": {"tc1_mf3": [0, 5]},
+    "l1": {"train_a": [0, 5]},
+    "m5": {"bolt_m24": [0, 5]}
   }
 }

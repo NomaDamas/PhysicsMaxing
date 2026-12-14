@@ -1,6 +1,6 @@
 # Ralphthon participant guide
 
-On December 15, 2026, your team will adapt a shared OpenWAM policy for three DexBench tasks. Start with the pass-through policy in `submission/wrapper.py`. After the deadline the organizers run your submitted commit on the same private starts as the other teams and report success and stage progress for each task. Event results are scored separately from the public DexBench leaderboard.
+On December 15, 2026, your team will adapt a shared OpenWAM policy for three DexBench tasks. The event branch is the public [DexBench v1.0.1](https://github.com/RLWRLD/DexBench/releases/tag/v1.0.1) release plus these participant files. Start with the pass-through policy in `submission/wrapper.py`. After the deadline the organizers run your submitted commit on the same private starts as the other teams. Each episode scores its stage progress (a success earns 100%), scaled by the real-time factor in [AGENTS.md](AGENTS.md). Event results are scored separately from the public DexBench leaderboard.
 
 | Task | Objective | Public Train run | Public seed |
 | --- | --- | --- | ---: |
@@ -8,11 +8,11 @@ On December 15, 2026, your team will adapt a shared OpenWAM policy for three Dex
 | L1 | Sort the required bags from the moving conveyor into the tote | `train_a` | 9393571 |
 | M5 | Place a part into the empty compartment of a moving kit box | `bolt_m24` | 6725162 |
 
-Each sample replays one frozen start. The participant image resolves the track’s checkpoint alias and records the exact model revision and checksum in the run manifest. Keep generated run outputs outside your team repository. The track definition passes a run name and the half-open slice `[0, 1]` to the existing DexBench `v1` evaluator. It verifies the public assets and frozen rows before running. [Track definition](hackathon/track.json)
+Each task has five public starts, numbered 0–4. A sample replays one of them by default. The participant image resolves the track’s checkpoint alias and records the exact model revision and checksum in the run manifest. Keep generated run outputs outside your team repository. The track definition gives each task's run name and the half-open slice of public starts `[0, 5]` for the existing DexBench `v1` evaluator. It verifies the public assets and frozen rows before running. [Track definition](hackathon/track.json)
 
 ### Connect and start your wrapper
 
-Use the SSH command or alias supplied for your team. Run the remaining commands **inside your assigned participant container**. It includes the evaluator at `/participant/DexBench`, read-only evaluation inputs, the OpenWAM client and a writable output mount.
+Use the SSH command or alias supplied for your team. Run the remaining commands **inside your assigned participant container**. It includes the evaluator at `/participant/DexBench`, read-only evaluation inputs and the OpenWAM client. Your team folder `$TEAM_DIR` (`/team/<team name>`) is on a persistent volume. Keep your checkout and notes there: the rest of the container, including `/root` and `/tmp`, is reset when the container restarts. Sample outputs go to `/output`, which is also in your team folder. Run long commands inside `tmux` so they survive a dropped SSH connection.
 
 ```sh
 ssh TEAM_SSH_ALIAS
@@ -22,18 +22,15 @@ Make a writable checkout of the public event branch. Start your team branch at t
 
 ```sh
 git clone --single-branch --branch hackathon/ralphthon-2026-12 \
-    https://github.com/RLWRLD/DexBench.git "$HOME/ralphthon"
-cd "$HOME/ralphthon"
+    https://github.com/RLWRLD/DexBench.git "$TEAM_DIR/ralphthon"
+cd "$TEAM_DIR/ralphthon"
 git switch -c team-entry "$(git -C /participant/DexBench rev-parse HEAD)"
 ```
 
-The organizer supplies the shared server endpoint and mounts its token. If the SSH shell needs these settings, replace the placeholders below with your assigned URL and **file path**. The health check in the launch script verifies the remote model's camera and action contract. Your wrapper listens on loopback port 5818 and authenticates the simulator with the separate local token created by the participant image.
+The container already holds the shared server's URL and credentials, and login shells load them. The health check in the launch script verifies the remote model's camera and action contract. Your wrapper listens on loopback port 5818 and authenticates the simulator with the separate local token created by the participant image.
 
 ```sh
-# Use the settings already provided, or set them for this shell:
-# export E2_OPENWAM_URL='http://<assigned-openwam-host>:5816'
-# export E2_OPENWAM_TOKEN_FILE='/path/to/mounted/team-token'
-cd "$HOME/ralphthon"
+cd "$TEAM_DIR/ralphthon"
 bash hackathon/serve.sh
 ```
 
@@ -51,16 +48,18 @@ for task in r2 l1 m5; do
 done
 ```
 
+Add `--start N` (0–4) to replay another public start, or `--episodes K` to run K consecutive starts in one run. A run spends about a minute starting the simulator, then one to three minutes per episode. Run at most two samples at once in one container; a third leaves too little memory and barely adds GPU throughput.
+
 For a preparation-only check, run `/isaac-sim/python.sh hackathon/sample.py r2 "$OUT/r2-prep" --prepare_only`. This writes the composed configuration and run manifest without starting the simulator or calling the policy.
 
-A completed sample prints success and progress. Read the terminal verdict and recorded stage events in `$OUT/<task>/arena/<run>/episode_results_rebuild0.jsonl`. The four camera videos and the HDF5 trajectory are beside it. The file `$OUT/<task>/inventory.json` lists the output artifacts with their hashes.
+A completed sample prints success, progress and the run's real-time ratio R. Read the terminal verdict and recorded stage events in `$OUT/<task>/arena/<run>/episode_results_rebuild0.jsonl`. The four camera videos and the HDF5 trajectory are beside it. The file `$OUT/<task>/inventory.json` lists the output artifacts with their hashes.
 
 ### Submit your final commit
 
 Push your team branch to a repository the organizers can read. Replace the placeholder with **your team's** repository URL. Include any helpers imported by your wrapper under `submission/`.
 
 ```sh
-cd "$HOME/ralphthon"
+cd "$TEAM_DIR/ralphthon"
 git add submission/
 git diff --cached
 git commit -m "Submit team policy"
