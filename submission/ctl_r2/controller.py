@@ -1,21 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
-"""DB-R2 (Dense-Clutter Shelf Retrieval) Stateful Post-Release Adaptive Chunk Reuse Controller.
+"""DB-R2 v03 (Closed-Loop Live R-Governor + Verified Post-Release Chunk Reuse).
 
-Zero base-frame constants: uses only episode-relative wrist displacement & finger flexion.
-Motivation from Exp 0 live evidence:
-- OpenWAM succeeded 5/5 (100%) on R2 public starts, BUT suffered `R = 2.341` (> 2.0 penalty
-  threshold -> factor 0.943 -> lost 5.7% score purely from OpenWAM wall-clock latency!).
-- Per WRAPPER.md §F and CA3C/AnyH (arXiv:2610.07949, arXiv:2612.04360), skipping redundant
-  OpenWAM calls AFTER verified basket release (when the simulator simply waits 1.0 s for the
-  drink to rest in the basket and the empty hand retracts) cuts ~2-3 OpenWAM calls per episode,
-  bringing R from ~2.34 down toward <= 2.0 (recovering full 1.00 RT factor) while keeping
-  approach, grasp, extraction, and placement 100% untouched (Zero-Harm).
+Zero base-frame constants. Adapts CA3C/AnyH/PACT-VLA chunk reuse to real-time `obs.live_r`:
+1. Post-release reuse: once drink carry (`peak_flex >= 0.45`, `y_rel < -0.15`) and release
+   (`r_flex < 0.18`) are confirmed, reuses OpenWAM's predicted tail (up to 3 calls) while the
+   simulator waits 1.0 s for rest confirmation.
+2. Adaptive free-space approach reuse: ONLY if `obs.live_r > 1.70` (or at `call 1` before any
+   shelf contact, `r_flex < 0.08`) AND measured arm joints agree with OpenWAM's expected end of
+   chunk (`max_err < 0.12 rad`, PACT-VLA pre-commit consistency check), reuses tail once.
+Never touches shelf contact, grasp, extraction, or placement!
 """
 
 from __future__ import annotations
 
 import numpy as np
 
+from kinematics import IDX_RIGHT_ARM
 from memory import EpisodeMemory
 
 BASE_FRAME_CONSTANTS = 0
@@ -37,7 +37,6 @@ class Controller:
         r_flex = m["right_flex"]
         self._peak_flex = max(self._peak_flex, r_flex)
 
-        # Track phases from episode-relative kinematics + finger flexion
         if self._peak_flex >= 0.45 and rel_r[1] < -0.15:
             self._saw_carry = True
 
@@ -51,16 +50,13 @@ class Controller:
         else:
             self.mem.set_phase("approach_and_grasp")
 
-        # Adaptive chunk reuse (CA3C/AnyH):
-        # 1) After verified basket release: reuse OpenWAM's predicted tail up to 3 calls (0 motion invented).
-        # 2) During initial free-space approach (call 1 only, before shelf contact, r_flex < 0.08):
-        #    reuse OpenWAM's predicted tail once if measured state matches expected end of first half.
+        # 1. Verified post-release chunk reuse (0 motion invented, cuts ~3 OpenWAM calls/ep)
         if self._released and self._last_base_chunk is not None and self._reuse_streak < 3:
             self._reuse_streak += 1
             tail = self._last_base_chunk[16:32]
             rows = np.vstack([tail, np.tile(tail[-1:], (16, 1))])
             self._last_base_chunk = rows
-            self.mem.record_command(rows)
+            self.mem.record_command(rows, from_base=False)
             return rows, {
                 "source": "computed",
                 "phase": self.mem.phase,
@@ -68,28 +64,31 @@ class Controller:
                 "note": {"r_flex": round(r_flex, 3), "streak": self._reuse_streak},
             }
 
+        # 2. Pre-commit verified free-space approach reuse when R pressure is present
+        live_r = float(getattr(obs, "live_r", 2.0))
         if (
             obs.n == 1
+            and live_r > 1.70
             and not self._saw_carry
             and r_flex < 0.08
             and self._last_base_chunk is not None
-            and float(np.max(np.abs(obs.state[7:14] - self._last_base_chunk[15, 7:14]))) < 0.12
+            and float(np.max(np.abs(obs.state[IDX_RIGHT_ARM] - self._last_base_chunk[15, IDX_RIGHT_ARM]))) < 0.12
         ):
             tail = self._last_base_chunk[16:32]
             rows = np.vstack([tail, np.tile(tail[-1:], (16, 1))])
             self._last_base_chunk = None
-            self.mem.record_command(rows)
+            self.mem.record_command(rows, from_base=False)
             return rows, {
                 "source": "computed",
                 "phase": "approach_chunk_reuse",
                 "events": ["r2_approach_chunk_reuse"],
-                "note": {"r_flex": round(r_flex, 3)},
+                "note": {"live_r": round(live_r, 3)},
             }
 
         self._reuse_streak = 0
         rows = obs.base()
         self._last_base_chunk = rows.copy()
-        self.mem.record_command(rows)
+        self.mem.record_command(rows, from_base=True)
         return rows, {
             "source": "base",
             "phase": self.mem.phase,

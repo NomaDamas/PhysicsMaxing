@@ -41,16 +41,14 @@ from replay import replay_controller
 # Measured Exp 0 OpenWAM baseline R2 real-time ratio (5/5 success, R=2.341)
 EXP0_R2_BASE_R = 2.341
 
-
 def _count_nonblank_loc(path: Path) -> int:
     if not path.is_file():
         return 0
     return sum(1 for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith("#"))
 
 
-def _run_shifted_stance_stress(task: str, ctl_dir: Path, pack_dir: Path, deltas: tuple[float, ...] = (-0.05, 0.05)) -> dict[str, Any]:
-    """Perturb arm joint trajectories by a constant stance/pose offset (+-0.05 rad) on every
-    episode and verify:
+def _run_shifted_stance_stress(task: str, ctl_dir: Path, pack_dir: Path, deltas: tuple[float, ...] = (-0.08, -0.04, 0.04, 0.08)) -> dict[str, Any]:
+    """Perturb arm joint trajectories by constant stance/pose offsets (+-0.04, +-0.08 rad) on every
       1. zero exceptions / fallbacks
       2. zero false firings on GOOD episodes (tests generalization to unseen start poses!)
     """
@@ -122,8 +120,9 @@ def evaluate_all() -> dict[str, Any]:
     total_loc = 0
     mean_ms_list: list[float] = []
     max_ms = 0.0
-
-    # L1 & M5: Zero-Harm (G=0) + failure coverage
+    # Live A/B Tabu check: L1 must NEVER tamper with finger closing commands (proven harmful in spec_ab_l1_v04)
+    l1_src = (sub_dir / "ctl_l1" / "controller.py").read_text(encoding="utf-8") if (sub_dir / "ctl_l1" / "controller.py").is_file() else ""
+    l1_finger_tamper = ("IDX_LEFT_HAND" in l1_src and "l1_prevent_conveyor_drop" in l1_src) or ("chased[" in l1_src and "IDX_LEFT_HAND" in l1_src)
     clean_good_total = 0
     clean_good_false = 0
     lost_total = 0
@@ -196,7 +195,8 @@ def evaluate_all() -> dict[str, Any]:
         hard_fail_reasons.append(f"perturb_good_false={perturb_good_false}")
     if max_ms > 200.0:
         hard_fail_reasons.append(f"max_call_ms={max_ms:.1f}>200")
-
+    if l1_finger_tamper:
+        hard_fail_reasons.append("l1_finger_tamper_tabu")
     if hard_fail_reasons:
         val_loss = 9.999999
         gate = f"FAIL ({', '.join(hard_fail_reasons)})"

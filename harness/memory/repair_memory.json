@@ -91,6 +91,15 @@
       "condition": "autoresearch gate=FAIL (clean_good_false=1, perturb_good_false=2)",
       "counterevidence": "val_loss=9.999999 vs best=0.036385 (gate=FAIL (clean_good_false=1, perturb_good_false=2))",
       "tabu_rule": "Discarded by autoresearch: m5: widen stall threshold disp8 0.019 -> 0.030m"
+    },
+    {
+      "at": "2026-12-15T13:42:27",
+      "run_id": "spec_ab_l1_v04_042756",
+      "task": "l1",
+      "version": "v04-live-ab",
+      "condition": "holding OpenWAM closing finger command when OpenWAM opens fingers over conveyor (l1_prevent_conveyor_drop)",
+      "counterevidence": "Live A/B spec_ab_l1_v04: fired at c=10,11 on start 2 (bag 1) suppressing OpenWAM's own re-grasp -> collapsed start 2 from 1.000 to 0.000 (overall 2/5, prog 0.567 vs base 0.733)",
+      "tabu_rule": "NEVER tamper with or latch finger closing commands on L1 during active grasp/carry; zero finger tampering on L1"
     }
   ]
 }

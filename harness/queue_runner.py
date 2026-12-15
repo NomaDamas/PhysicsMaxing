@@ -15,9 +15,9 @@ from pathlib import Path
 import yaml
 
 QUEUE = [
-    ("l1", "v04", 0, 5),
-    ("m5", "v03", 0, 5),
-    ("r2", "v02", 0, 5),
+    ("l1", "v05", 0, 5),
+    ("m5", "v04", 0, 5),
+    ("r2", "v03", 0, 5),
 ]
 PORT = 5838
 LOG = Path("/team/team07/spec-harness/queue_results.jsonl")

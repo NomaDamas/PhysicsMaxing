@@ -1,0 +1,76 @@
+{
+  "task": "m5",
+  "controller": "ralphthon-spec/lanes/m5/v04",
+  "episodes_used": 5,
+  "exceptions": 0,
+  "fallbacks": 0,
+  "good_episodes": 4,
+  "good_fired": 0,
+  "lost_episodes": 1,
+  "lost_fired": 1,
+  "source_counts": {
+    "base": 162,
+    "computed": 2
+  },
+  "event_counts": {
+    "m5_backtrack_stall_retry": 2
+  },
+  "mean_call_s": 0.00045,
+  "max_call_s": 0.00237,
+  "per_episode": [
+    {
+      "episode": "ep000",
+      "success": true,
+      "calls": 27,
+      "non_base_calls": 0,
+      "last_phase": "released",
+      "events": []
+    },
+    {
+      "episode": "ep001",
+      "success": true,
+      "calls": 29,
+      "non_base_calls": 0,
+      "last_phase": "released",
+      "events": []
+    },
+    {
+      "episode": "ep002",
+      "success": false,
+      "calls": 44,
+      "non_base_calls": 2,
+      "last_phase": "bin_pickup",
+      "events": [
+        [
+          20,
+          [
+            "m5_backtrack_stall_retry"
+          ]
+        ],
+        [
+          41,
+          [
+            "m5_backtrack_stall_retry"
+          ]
+        ]
+      ]
+    },
+    {
+      "episode": "ep003",
+      "success": true,
+      "calls": 30,
+      "non_base_calls": 0,
+      "last_phase": "released",
+      "events": []
+    },
+    {
+      "episode": "ep004",
+      "success": true,
+      "calls": 34,
+      "non_base_calls": 0,
+      "last_phase": "carry_and_place",
+      "events": []
+    }
+  ],
+  "checked_at": 1797309975.752563
+}

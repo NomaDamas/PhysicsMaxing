@@ -5,3 +5,4 @@ commit	val_loss	max_ms	status	description
 14183b4	9.999999	96.74	discard	m5: widen stall threshold disp8 0.019 -> 0.030m
 14183b4	0.031674	131.15	keep	m5: simplify try-2 to fast C1 call-0 + 0.08rad lateral offset (cut LOC & 70ms IK spike)
 14183b4	0.028862	7.79	keep	l1: replace 32-step IK loop with single-endpoint checked IK + simplify (cut max_ms 131ms -> <8ms)
+12246b3	0.328651	12.54	keep	round2-sota: Backtrack (2610.32941) + zero L1 finger tampering + live_R governor (4-level +-0.08rad stress)

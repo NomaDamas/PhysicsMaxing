@@ -59,7 +59,7 @@ def detect_task(prompt: str | None) -> str | None:
 
 
 class Obs:
-    """Controller observation view with single-call cached `obs.base()`."""
+    """Controller observation view with single-call cached `obs.base()` and live R telemetry."""
 
     def __init__(
         self,
@@ -69,6 +69,7 @@ class Obs:
         prompt: str,
         n: int,
         base_fn,
+        live_r: float = 0.0,
     ) -> None:
         self.images = images
         self.state = state
@@ -76,6 +77,7 @@ class Obs:
         self.prompt = prompt
         self.n = n
         self.t = n * 16.0 / 30.0
+        self.live_r = float(live_r)
         self._base_fn = base_fn
         self._base_cache: np.ndarray | None = None
         self.base_called: bool = False
@@ -102,6 +104,7 @@ class _LoadedController:
 class _TaskState:
     episode: int = -1
     call_n: int = 0
+    ep_predict_s: float = 0.0
     start_poses: list[np.ndarray] = field(default_factory=list)
     went_away: bool = False
     controller: Any | None = None
@@ -114,7 +117,6 @@ class _TaskState:
 
 class _AsyncRecorder:
     """Background thread writer so recording never inflates predict() wall-clock R."""
-
     def __init__(self, rec_dir: Path) -> None:
         self.rec_dir = rec_dir
         self.rec_dir.mkdir(parents=True, exist_ok=True)
@@ -347,6 +349,7 @@ class Wrapper(ServedPolicy):
         self._flush_episode(task, ts, prompt)
         ts.episode += 1
         ts.call_n = 0
+        ts.ep_predict_s = 0.0
         ts.went_away = False
         ts.last_answer = None
         ts.ep_states = []
@@ -434,6 +437,8 @@ class Wrapper(ServedPolicy):
                 base_err_box[0] = err
                 return r
 
+            sim_covered = max(16.0 / 30.0, call_n * 16.0 / 30.0)
+            live_r = ts.ep_predict_s / sim_covered if call_n > 0 else 0.0
             obs = Obs(
                 images=images,
                 state=state_arr.copy(),
@@ -441,8 +446,8 @@ class Wrapper(ServedPolicy):
                 prompt=prompt_str,
                 n=call_n,
                 base_fn=_base_once,
+                live_r=live_r,
             )
-
             fallback: str | None = None
             source = "base"
             phase = "pass_through"
@@ -487,6 +492,7 @@ class Wrapper(ServedPolicy):
             ts.call_n += 1
 
             total_s = time.perf_counter() - t_start
+            ts.ep_predict_s += total_s
             if self._recorder is not None:
                 ts.ep_states.append(state_arr.astype(np.float32))
                 if obs.base_called and obs._base_cache is not None:

@@ -80,6 +80,9 @@ class EpisodeMemory:
         self.call_n: int = -1
         self.t: float = 0.0
         self.state_hist: deque[np.ndarray] = deque(maxlen=history_len)
+        # Backtrack buffer (Stanford/ETH arXiv:2610.32941): records ONLY normal base-policy
+        # achieved states (never recovery steps) so retracing always lands in-distribution.
+        self.backtrack_buf: deque[np.ndarray] = deque(maxlen=history_len)
         self.cmd_hist: deque[np.ndarray] = deque(maxlen=history_len)
         self.wrist_hist: dict[str, deque[np.ndarray]] = {
             "left": deque(maxlen=history_len),
@@ -189,11 +192,20 @@ class EpisodeMemory:
         if self.target_tracker.updates < 2:
             return None
         return self.target_tracker.predict(lead_s)
-    def record_command(self, rows: np.ndarray) -> None:
-        """Store the commanded target at the end of the executed 16-step horizon."""
+    def record_command(self, rows: np.ndarray, *, from_base: bool = True) -> None:
+        """Store executed target and append current state to Backtrack buffer if normal base step."""
         arr = np.asarray(rows, dtype=np.float64)
         idx = min(15, arr.shape[0] - 1)
         self.cmd_hist.append(arr[idx].copy())
+        if from_base and self.state_hist:
+            self.backtrack_buf.append(self.state_hist[-1].copy())
+
+    def backtrack_target(self, steps_back: int = 3) -> np.ndarray | None:
+        """Return an earlier in-distribution state from the Backtrack buffer (arXiv:2610.32941)."""
+        if len(self.backtrack_buf) < 2:
+            return self.start_state.copy() if self.start_state is not None else None
+        idx = max(0, len(self.backtrack_buf) - 1 - int(steps_back))
+        return self.backtrack_buf[idx].copy()
 
     def set_phase(self, new_phase: str) -> None:
         if new_phase != self.phase:

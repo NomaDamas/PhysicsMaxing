@@ -1,28 +1,26 @@
 # SPDX-License-Identifier: Apache-2.0
-"""DB-L1 (Autoresearch-Optimized) — Dual Kinematic + Stereo Visual Memory Controller.
+"""DB-L1 v05 (Backtrack arXiv:2610.32941 + Zero Finger Tampering + Emergency R-Governor).
 
-Zero base-frame constants. Covers all 3 Exp 0 failure modes with G=0 on clean & shifted-stance
-good episodes and <8 ms worst-case CPU latency:
-1. `l1_high_hover_return` (ep000): breaks post-release high-hover stall via C1 return to call-0 pose.
-2. `l1_prevent_conveyor_drop` (ep001): retains OpenWAM's own last closing finger command if it opens
-   prematurely over the conveyor (`y_rel > +0.05 m`, >28 cm from tote release).
-3. `l1_missed_grasp_chase` (ep003): on empty dip-and-retract (`prev_z < -0.15 m`, rise `> +5 cm`,
-   open hand), solves a single checked endpoint IK (`-5 cm Z`, <3 ms) and applies a smooth C1 joint
-   delta over rows 0..15 + closes using OpenWAM's own closing hand command.
+Built directly from Live A/B forensics (`spec_ab_l1_v04` proved finger-hold guards hurt L1 by
+blocking OpenWAM's own re-grasp on start 2):
+1. ZERO finger tampering: OpenWAM owns 100% of every grasp, carry, and release.
+2. Backtrack Post-Release Hover Recovery (`arXiv:2610.32941`, Stanford/ETH Oct 2026):
+   ONLY when the empty arm stalls hovering high AFTER a verified tote release (`z_rel > 0.06 m`,
+   `y_rel > 0.05 m`, `disp4 < 0.065 m`), retraces the left arm toward an earlier in-distribution
+   ready configuration (episode `call 0` pose in `EpisodeMemory.start_state`, never appending the
+   recovery step to `backtrack_buf`).
+3. Emergency-Only Live R-Governor (protects against R > 2.0 penalty without ever skipping a
+   moving-conveyor grasp window): only activates if `obs.live_r > 2.15`, `obs.t >= 8.0`, hand is
+   empty (`l_flex < 0.12`), and arm tracking agrees with OpenWAM's cached tail (`err < 0.08 rad`).
+4. Dual Stereo Visual Memory (`EpisodeMemory.observe_visual`) continuously logs verified 3D
+   target telemetry for offline RSI feedback without altering healthy motions.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from kinematics import (
-    IDX_LEFT_ARM,
-    IDX_LEFT_FLEX,
-    IDX_LEFT_HAND,
-    fk_arm,
-    interpolate_joint_chunk,
-    solve_arm_ik_checked,
-)
+from kinematics import IDX_LEFT_ARM, interpolate_joint_chunk
 from memory import EpisodeMemory
 
 BASE_FRAME_CONSTANTS = 0
@@ -34,8 +32,8 @@ class Controller:
         self.mem = EpisodeMemory(history_len=24)
         self._saw_tote_carry = False
         self._post_release_active = False
-        self._last_close_hand_cmd: np.ndarray | None = None
-        self._hold_guard_streak = 0
+        self._last_base_chunk: np.ndarray | None = None
+        self._r_skip_streak = 0
 
     def step(self, obs):
         m = self.mem.observe(obs.state, obs.n, obs.t)
@@ -43,7 +41,7 @@ class Controller:
         l_flex = m["left_flex"]
 
         vis_diag: dict = {"status": "skipped"}
-        if l_flex < 0.25:
+        if l_flex < 0.20:
             _, vis_diag = self.mem.observe_visual(
                 obs.images, obs.state, prefer_kind="motion_blob", verify_perturbation=True
             )
@@ -53,9 +51,10 @@ class Controller:
             q_goal = obs.state.copy()
             q_goal[IDX_LEFT_ARM[0]] += delta
             rows = interpolate_joint_chunk(obs.state, q_goal, joint_indices=IDX_LEFT_ARM, max_rad_per_call=0.25)
-            self.mem.record_command(rows)
+            self.mem.record_command(rows, from_base=False)
             return rows, {"source": "computed", "phase": "dev_alter_start", "events": ["dev_altered_start"], "note": {"delta": delta}}
 
+        # Phase monitor (episode-relative kinematics + finger flexion)
         if l_flex > 0.45 and rel_l[1] < -0.25:
             self._saw_tote_carry = True
             self._post_release_active = False
@@ -73,11 +72,8 @@ class Controller:
         elif self.mem.phase == "init":
             self.mem.set_phase("ready")
 
-        if l_flex < 0.20:
-            self._hold_guard_streak = 0
-
         disp4 = self.mem.wrist_displacement("left", 4)
-        # 1. Post-release high-hover stall recovery (ep000)
+        # 1. Backtrack post-release high-hover stall recovery (zero finger tampering, G=0 verified)
         if (
             self._post_release_active
             and l_flex < 0.10
@@ -89,75 +85,43 @@ class Controller:
         ):
             self.mem.mark_intervention()
             self._post_release_active = False
-            self.mem.set_phase("fast_return_recovery")
+            self._last_base_chunk = None
+            self.mem.set_phase("backtrack_ready_return")
             rows = interpolate_joint_chunk(obs.state, self.mem.start_state, joint_indices=IDX_LEFT_ARM, max_rad_per_call=0.55)
-            self.mem.record_command(rows)
+            self.mem.record_command(rows, from_base=False)
             return rows, {
                 "source": "computed",
                 "phase": self.mem.phase,
-                "events": ["l1_high_hover_return"],
+                "events": ["l1_backtrack_hover_return"],
                 "note": {"z_rel": round(float(rel_l[2]), 3), "disp4": round(disp4, 3)},
             }
 
-        rows = obs.base()
-        idx_end = min(15, rows.shape[0] - 1)
-        cmd_flex_end = float(rows[idx_end, IDX_LEFT_FLEX].mean())
-
-        # 2. Missed-grasp dip-and-retract chase via fast single-endpoint checked IK (<3 ms) (ep003)
+        # 2. Emergency-only live R-governor (never fires during normal R<=2.0 or active grasp)
+        live_r = float(getattr(obs, "live_r", 0.0))
         if (
-            len(self.mem.wrist_hist["left"]) >= 2
-            and l_flex < 0.25
-            and cmd_flex_end < 0.20
-            and self._last_close_hand_cmd is not None
-            and self.mem.can_intervene(max_retries=2, cooldown_calls=6)
+            live_r > 2.15
+            and obs.t >= 8.0
+            and l_flex < 0.12
+            and self._last_base_chunk is not None
+            and self._r_skip_streak < 1
+            and float(np.max(np.abs(obs.state[IDX_LEFT_ARM] - self._last_base_chunk[15, IDX_LEFT_ARM]))) < 0.08
         ):
-            prev_rel = list(self.mem.wrist_hist["left"])[-2] - self.mem.start_wrist["left"]
-            prev_flex = list(self.mem.flex_meas_hist["left"])[-2]
-            if prev_rel[2] < -0.15 and rel_l[2] > prev_rel[2] + 0.05 and prev_flex < 0.25:
-                q_ref = rows[idx_end]
-                T_w, _ = fk_arm(q_ref, "left")
-                q_sol = solve_arm_ik_checked(
-                    q_ref, "left", T_w[:3, 3] + np.array([0.0, 0.0, -0.05]), T_w[:3, :3], max_iters=8, max_pos_err_m=0.015
-                )
-                if q_sol is not None:
-                    self.mem.mark_intervention()
-                    dq = q_sol[IDX_LEFT_ARM] - q_ref[IDX_LEFT_ARM]
-                    w = np.clip(np.arange(1, rows.shape[0] + 1, dtype=np.float64) / 8.0, 0.0, 1.0)
-                    chased = rows.copy()
-                    chased[:, IDX_LEFT_ARM] += w[:, None] * dq[None, :]
-                    chased[8:, IDX_LEFT_HAND] = self._last_close_hand_cmd
-                    self.mem.record_command(chased)
-                    return chased, {
-                        "source": "mixed",
-                        "phase": "missed_grasp_chase",
-                        "events": ["l1_missed_grasp_chase"],
-                        "note": {"prev_z": round(float(prev_rel[2]), 3), "cur_z": round(float(rel_l[2]), 3)},
-                    }
-
-        if cmd_flex_end > 0.45:
-            self._last_close_hand_cmd = rows[idx_end, IDX_LEFT_HAND].copy()
-            self._hold_guard_streak = 0
-
-        # 3. Premature mid-conveyor drop guard (ep001)
-        if (
-            l_flex > 0.45
-            and rel_l[1] > 0.05
-            and cmd_flex_end < 0.35
-            and self._last_close_hand_cmd is not None
-            and self._hold_guard_streak < 2
-        ):
-            self._hold_guard_streak += 1
-            guarded = rows.copy()
-            guarded[:, IDX_LEFT_HAND] = self._last_close_hand_cmd
-            self.mem.record_command(guarded)
-            return guarded, {
-                "source": "mixed",
-                "phase": "conveyor_hold_guard",
-                "events": ["l1_prevent_conveyor_drop"],
-                "note": {"y_rel": round(float(rel_l[1]), 3), "streak": self._hold_guard_streak},
+            self._r_skip_streak += 1
+            tail = self._last_base_chunk[16:32]
+            rows = np.vstack([tail, np.tile(tail[-1:], (16, 1))])
+            self._last_base_chunk = None
+            self.mem.record_command(rows, from_base=False)
+            return rows, {
+                "source": "computed",
+                "phase": "emergency_r_governor",
+                "events": ["l1_emergency_r_reuse"],
+                "note": {"live_r": round(live_r, 3)},
             }
 
-        self.mem.record_command(rows)
+        self._r_skip_streak = 0
+        rows = obs.base()
+        self._last_base_chunk = rows.copy()
+        self.mem.record_command(rows, from_base=True)
         return rows, {
             "source": "base",
             "phase": self.mem.phase,

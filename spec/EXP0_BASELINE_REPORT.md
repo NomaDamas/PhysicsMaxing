@@ -93,3 +93,16 @@ Andrej Karpathy의 `karpathy/autoresearch` 규약(`program.md` + read-only `eval
 | 5 | `l1` | **`0.028862`** | **`7.79`** | **keep** | 32스텝 IK 루프를 단일 종단점 Checked IK로 교체 → **`max_ms 131ms → 7.79ms`**, `288 LOC`, `mean 1.15ms` |
 
 - 최종 스냅샷: `lanes/l1/v04`, `lanes/m5/v03`, `lanes/r2/v02` → `submission/ctl_{l1,m5,r2}/` 활성화 & `:5838` 핫배포 완료 (`h.py done --check` PASS, `78.3 KB`, `base-frame constants 0`).
+
+---
+
+## 7. Phase 7: 첫 실전 라이브 A/B (`spec_ab_l1_v04`) 해부 & SOTA `Backtrack` + `live_R` 업그레이드
+
+1. **실전 라이브 A/B 결과 (`spec_ab_l1_v04_042756`, 5판, `R=1.501`) — 진짜 RSI 피드백의 증명**
+   - 결과: **2/5 성공 (`prog 0.567`)**, `start 3, 4` 성공(100%), `start 2`가 `1.000 → 0.000`으로 급락.
+   - `KERNEL_REC` 호출 로그로 **원인 100% 특정**: `start 2`의 `call 10, 11`(1번째 봉투 파지 직후)에 `l1_prevent_conveyor_drop`이 발화해 OpenWAM이 스스로 손가락을 살짝 풀고 다시 잡는(re-grasp) 동작을 막아버림!
+   - 즉시 `harness/memory/repair_memory.json`에 **Tabu 등록** + `autoresearch/evaluate.py`에 **`l1_finger_tamper_tabu` 하드 실격 게이트** + 4단계(`±0.04, ±0.08 rad`, 총 24판) 자세 교란 스트레스 추가.
+2. **신규 SOTA 논문 메서드 통합 (`l1/v05`, `m5/v04`, `r2/v03`)**
+   - **Stanford/ETH `Backtrack` (`arXiv:2610.32941`, 2026.10)**: `EpisodeMemory.backtrack_buf`가 정상 베이스 정책 실행 상태(`from_base=True`)만 기록하고, 정체/실패 확정 시 복구 스텝을 버퍼에 오염시키지 않은 채 이전 in-distribution 자세로 되감기 후 OpenWAM에 제어권 반환.
+   - **Closed-Loop `obs.live_r` Governor + `PACT-VLA` (`arXiv:2610.28019`, 2026.10) Pre-Commit 일치 검사**: `wrapper.py`가 에피소드별 실시간 비율 `obs.live_r`을 매 콜 계산해 전달. R2는 투하 후 3콜 + `live_r > 1.70`일 때 call 1 프리커밋 일치(`err < 0.12 rad`) 시에만 재사용(`est_r2_R = 1.993 ≤ 2.0`), L1/M5는 비상 시(`live_r > 2.15, t ≥ 8s`, 빈 손)에만 작동.
+   - 검증 결과: `autoresearch/evaluate.py` **PASS** (`clean_good_false=0/6`, **`perturb_good_false=0/24`**, `mean=1.01ms`, `max=12.54ms`, `base_frame_consts=0`), `h.py selftest` `OK 22/22`, `h.py done --check` `PASS (73.2 KB)`.

@@ -163,6 +163,7 @@ def replay_controller(
                             names = list(sys.modules["base_client"].JOINT_NAMES)
                             n = i
                             t = i * 16.0 / 30.0
+                            live_r = float(meta.get("R", 1.5))
 
                             def base(self):
                                 return b_i.copy()
