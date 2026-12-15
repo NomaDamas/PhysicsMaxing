@@ -1,0 +1,32 @@
+{
+  "proven_rules": [],
+  "tabu_rules": [
+    {
+      "at": "2026-12-15T11:41:52",
+      "run_id": "",
+      "task": "all",
+      "version": "pre-event-rehearsal",
+      "condition": "unseen object shapes/sizes or robot stance shift",
+      "counterevidence": "dexbench-spec Seen: firmer grip shifted held object 3.8cm vs 1.2cm; sample base-frame trigger fired on 1/3 shifted-stance starts and won fewer than base",
+      "tabu_rule": "Never use base-frame constants, firmer finger grip, or release guards on moving tasks; keep base-frame constants = 0"
+    },
+    {
+      "at": "2026-12-15T11:41:52",
+      "run_id": "",
+      "task": "m5",
+      "version": "exp0-analysis",
+      "condition": "public starts already at 4/5 (80%) -> adopt only regime",
+      "counterevidence": "0.80 + 0.333 > 1.0: sample runs cannot promote a version via standard Judge",
+      "tabu_rule": "Only promote M5 controller via h.py adopt with --dev altered-start gain >= +1 stage over --floor and G=0 on good starts"
+    },
+    {
+      "at": "2026-12-15T11:41:52",
+      "run_id": "",
+      "task": "r2",
+      "version": "exp0-analysis",
+      "condition": "5/5 (100%) success on public starts but R=2.341 (>2.0 RT penalty)",
+      "counterevidence": "R=2.341 yields RT factor 0.943 (-5.7% score loss purely from OpenWAM wall-clock latency)",
+      "tabu_rule": "Never alter R2 shelf approach/grasp/extraction; only reduce post-release OpenWAM calls (adaptive chunk reuse) to bring R <= 2.0"
+    }
+  ]
+}

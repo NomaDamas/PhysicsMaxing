@@ -1,0 +1,4 @@
+pack/
+memory/.memory.lock
+__pycache__/
+*.pyc
