@@ -15,8 +15,8 @@
   "event_counts": {
     "m5_bin_stall_retry": 2
   },
-  "mean_call_s": 0.00114,
-  "max_call_s": 0.05784,
+  "mean_call_s": 0.00106,
+  "max_call_s": 0.05245,
   "per_episode": [
     {
       "episode": "ep000",
@@ -72,5 +72,5 @@
       "events": []
     }
   ],
-  "checked_at": 1797302525.8686342
+  "checked_at": 1797306278.238993
 }

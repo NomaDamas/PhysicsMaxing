@@ -21,7 +21,7 @@ from kinematics import (
     finger_tracking_lag,
     fk_arm,
 )
-
+from vision import StereoMotionTracker, VisualDetection
 
 @dataclass
 class AlphaBetaTracker:
@@ -34,7 +34,7 @@ class AlphaBetaTracker:
     last_t: float | None = None
     updates: int = 0
 
-    def update(self, meas_pos: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray]:
+    def update(self, meas_pos: np.ndarray, t: float, max_jump_m: float = 0.35) -> tuple[np.ndarray, np.ndarray]:
         z = np.asarray(meas_pos, dtype=np.float64)
         if self.pos is None or self.last_t is None or t <= self.last_t:
             self.pos = z.copy()
@@ -46,6 +46,12 @@ class AlphaBetaTracker:
         dt = float(t - self.last_t)
         pred = self.pos + self.vel * dt
         resid = z - pred
+        if float(np.linalg.norm(z - self.pos)) > max_jump_m:
+            self.pos = z.copy()
+            self.vel = np.zeros(3, dtype=np.float64)
+            self.last_t = float(t)
+            self.updates = 1
+            return self.pos.copy(), self.vel.copy()
         self.pos = pred + self.alpha * resid
         self.vel = self.vel + (self.beta / max(dt, 1e-3)) * resid
         self.last_t = float(t)
@@ -103,6 +109,10 @@ class EpisodeMemory:
         self.retry_count: int = 0
         self.last_intervention_n: int = -999
         self.target_tracker = AlphaBetaTracker()
+        self.vision_tracker = StereoMotionTracker()
+        self.last_detection: VisualDetection | None = None
+        self.visual_obs_count: int = 0
+        self.visual_fail_count: int = 0
         self.flags: dict[str, Any] = {}
 
     def observe(self, state: np.ndarray, n: int, t: float) -> dict[str, Any]:
@@ -148,6 +158,37 @@ class EpisodeMemory:
 
         return metrics
 
+
+    def observe_visual(
+        self,
+        images: dict[str, np.ndarray],
+        state: np.ndarray,
+        *,
+        prefer_kind: str = "motion_blob",
+        verify_perturbation: bool = True,
+    ) -> tuple[VisualDetection | None, dict[str, Any]]:
+        """Run stereo motion detection and feed verified 3D target into AlphaBetaTracker."""
+        det, diag = self.vision_tracker.step(
+            images,
+            state,
+            prefer_kind=prefer_kind,
+            verify_perturbation=verify_perturbation,
+        )
+        if det is not None:
+            self.last_detection = det
+            self.visual_obs_count += 1
+            pos, vel = self.target_tracker.update(det.point_base, self.t)
+            diag["tracked_pos"] = [round(float(v), 3) for v in pos]
+            diag["tracked_vel"] = [round(float(v), 3) for v in vel]
+        else:
+            self.visual_fail_count += 1
+        return det, diag
+
+    def predicted_target(self, lead_s: float = 0.533) -> np.ndarray | None:
+        """Predict moving target 3D position `lead_s` seconds ahead in robot base frame."""
+        if self.target_tracker.updates < 2:
+            return None
+        return self.target_tracker.predict(lead_s)
     def record_command(self, rows: np.ndarray) -> None:
         """Store the commanded target at the end of the executed 16-step horizon."""
         arr = np.asarray(rows, dtype=np.float64)

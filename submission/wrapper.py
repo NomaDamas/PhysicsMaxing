@@ -283,13 +283,20 @@ class Wrapper(ServedPolicy):
         self.horizon = int(getattr(self.base, "horizon", 32))
         self.n_joints = len(JOINT_NAMES)
         self._submission_dir = Path(__file__).resolve().parent
+        sub_str = str(self._submission_dir)
+        if sub_str not in sys.path:
+            sys.path.insert(0, sub_str)
+        for mod_name in ("kinematics", "vision", "memory"):
+            try:
+                __import__(mod_name)
+            except Exception:
+                pass
         self._importer = _PerTaskImporter(self._submission_dir)
         self._tasks: dict[str, _TaskState] = {}
         self._lock = threading.Lock()
         rec_env = os.environ.get("KERNEL_REC", "").strip()
         self._rec_dir = Path(rec_env) if rec_env else None
         self._recorder = _AsyncRecorder(self._rec_dir) if self._rec_dir else None
-
     def info(self):
         return {
             "model_family": "openwam",

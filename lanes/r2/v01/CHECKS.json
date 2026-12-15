@@ -15,8 +15,8 @@
   "event_counts": {
     "r2_post_release_chunk_reuse": 12
   },
-  "mean_call_s": 0.00045,
-  "max_call_s": 0.00583,
+  "mean_call_s": 0.0004,
+  "max_call_s": 0.00112,
   "per_episode": [
     {
       "episode": "ep000",
@@ -136,5 +136,5 @@
       ]
     }
   ],
-  "checked_at": 1797302526.106265
+  "checked_at": 1797306278.584567
 }

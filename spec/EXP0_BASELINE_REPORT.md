@@ -24,3 +24,40 @@
 | **R2 `v01` (`r2_post_release_chunk_reuse`)** | `replay.py` + `bench.py` | **PASS** | `exceptions=0, fallbacks=0` · 투하 후 구간만 2콜/판 OpenWAM 호출 생략(예상 `R`: `2.34 → ~2.00`) · `mean=0.45ms` · **`base-frame constants 0`** |
 
 > **참고 (실전 컨테이너 충돌 방지)**: 확인 시점(`02:37`)에 메인 세션의 `exp1_hybrid_m5`/`l1` 2개 샘플이 컨테이너를 점유 중이므로(규정상 동시 최대 2개), 본 격리 PR은 컨테이너 서버를 덮어쓰지 않고 **오프라인 리플레이·커널·심판 전수 검증 완료 상태**로 제출합니다. 메인 실행이 끝난 직후 `lanes/<task>/v01/`을 `submission/ctl_<task>/`에 복사해 바로 라이브 심판(`h.py`)에 투입할 수 있습니다.
+
+---
+
+## 3. Phase 4: 시각 메모리 연결 (`submission/vision.py`) & 격리 라이브 서버(`:5838`) 검증
+
+- **실제 L1 스테레오 영상 벤치마크 (`ep001` 30콜, `camera_ego_left`+`right`)**:
+  - `StereoMotionTracker` + `AlphaBetaTracker` (`verify_perturbation=True`, 밝기 -12% 교란 일관성 검사 + live FK 손목 자가제외):
+  - **`13/30` 콜 삼각측량·교란 통과**, ray-gap `0.00 cm`, 평균 **`8.01 ms`** (최악 `14.31 ms`).
+  - 교란 시 3.94 cm 흔들린 `c=20`은 자동 기각(`perturb_unstable`) → 불확실할 때 모델 양보(Zero-Harm) 검증.
+- **`Wrapper.load()` 모듈 프리워밍 효과**:
+  - `l1/v02` 오프라인 리플레이 최대 콜 지연: `1221.55 ms` → **`2.76 ms`** (평균 **`1.28 ms`**, `G=0`).
+- **격리 라이브 서버(`127.0.0.1:5838`, `KERNEL_REC` 활성화) 실전 OpenWAM HTTP 스모크**:
+  - `l1`: `(32, 62)` finite, `base_s=0.488s`, `total_s=0.494s` (**래퍼 오버헤드 `5.7 ms`**), `fallback=null`
+  - `m5`: `(32, 62)` finite, `base_s=1.280s`, `total_s=1.283s` (**래퍼 오버헤드 `2.1 ms`**), `fallback=null`
+  - `r2`: `(32, 62)` finite, `base_s=0.818s`, `total_s=0.819s` (**래퍼 오버헤드 `1.5 ms`**), `fallback=null`
+- **`submission/ctl_{l1,m5,r2}/` 활성화 완료**: `h.py done --check` 통과 (`71.1 KB`, CPU-only `kernel_test` PASS).
+
+---
+
+## 4. 컨테이너 실전 데이터 교차 검증 (`exp0` vs `exp1`–`exp4` 회귀 증거)
+
+동일 컨테이너에서 병행 실행된 공격적 래퍼(`exp1`–`exp4`)의 5시드 실측 결과는 본 스펙의 **Zero-Harm (`G=0`) + `h.py` 회귀 차단** 설계를 실증합니다:
+
+| 실행 | L1 (성공 / prog) | M5 (성공 / prog) | R2 (성공 / prog / `R`) | 시사점 |
+|---|:---:|:---:|:---:|---|
+| **`exp0_baseline` (OpenWAM)** | **2/5 (`0.733`)** | **4/5 (`0.800`)** | **5/5 (`1.000`, `R=2.341`)** | 강력한 바닥(평균 유효 `0.825`), R2만 `R>2` 감점 |
+| `exp1_hybrid` | 0/5 (`0.433`) | 3/5 (`0.733`) | 4/5 (`0.950`, `R=1.013`) | 정상 구간 개입(`G>0`)으로 전 과제 회귀 |
+| `exp2_rsi` | 1/5 (`0.367`) | 2/5 (`0.600`) | **5/5 (`1.000`, `R=1.493`)** | R2 `R` 개선만 유효, L1/M5 추가 하락 |
+| `exp3_rsi` | 0/5 (`0.467`) | 2/5 (`0.533`) | — | L1/M5 바닥 미달 지속 |
+| `exp4_rsi` | 1/5 (`0.500`) | 1/5 (`0.333`) | — | Tabu 차단 없는 반복 수정 시 M5 `0.800 → 0.333` 붕괴 |
+
+- **라이브 5판 A/B 대기 사유**: `exp3 → exp4 → exp5` 연속 실행이 컨테이너 동시 시뮬레이터 상한(2/2)을 점유하여 `harness/run_live_ab.py`가 규정 준수로 대기 후 타임아웃(컨테이너 미간섭). 메인 실행이 멈추는 즉시 격리 서버(`:5838`)로 아래 한 줄로 바로 A/B 실행 가능:
+  ```sh
+  python3 harness/run_live_ab.py l1 --version v02 --port 5838
+  python3 harness/run_live_ab.py m5 --version v01 --port 5838
+  python3 harness/run_live_ab.py r2 --version v01 --port 5838
+  ```
