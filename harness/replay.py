@@ -128,14 +128,16 @@ def replay_controller(
                 ep_sources: list[str] = []
                 ep_last_phase = ""
                 ep_non_base_calls = 0
-
+                sim_r = float(meta.get("R", 1.5))
                 for i in range(len(states)):
                     call_idx_box[0] = i
+                    ts_sim = w._tasks.get(task)
+                    if ts_sim is not None and i > 0:
+                        ts_sim.ep_predict_s = sim_r * (i * 16.0 / 30.0)
                     t0 = time.perf_counter()
                     ans = w.predict(dummy_imgs, states[i], prompt)
                     dt = time.perf_counter() - t0
                     call_times.append(dt)
-
                     ts = w._tasks.get(task)
                     if ts is not None and ts.controller_error:
                         total_fallbacks += 1

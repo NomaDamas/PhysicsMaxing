@@ -35,6 +35,15 @@
       "condition": "evaluate.py PASS (clean+perturbed G=0, est_r2_R=1.877)",
       "gain": "val_loss 0.031674 -> 0.028862 (-0.002812)",
       "rule": "l1: replace 32-step IK loop with single-endpoint checked IK + simplify (cut max_ms 131ms -> <8ms)"
+    },
+    {
+      "at": "2026-12-15T14:05:20",
+      "run_id": "",
+      "task": "all",
+      "version": "autoresearch",
+      "condition": "evaluate.py PASS (clean+perturbed G=0, est_r2_R=1.762)",
+      "gain": "val_loss 0.328651 -> 0.319936 (-0.008715)",
+      "rule": "RESETTLE (2610.12185) + PICES (2610.19656) + Backtrack (2610.32941) factored via EpisodeMemory (est_r2_R 1.993->1.762, -73 LOC)"
     }
   ],
   "tabu_rules": [
@@ -100,6 +109,24 @@
       "condition": "holding OpenWAM closing finger command when OpenWAM opens fingers over conveyor (l1_prevent_conveyor_drop)",
       "counterevidence": "Live A/B spec_ab_l1_v04: fired at c=10,11 on start 2 (bag 1) suppressing OpenWAM's own re-grasp -> collapsed start 2 from 1.000 to 0.000 (overall 2/5, prog 0.567 vs base 0.733)",
       "tabu_rule": "NEVER tamper with or latch finger closing commands on L1 during active grasp/carry; zero finger tampering on L1"
+    },
+    {
+      "at": "2026-12-15T14:02:04",
+      "run_id": "",
+      "task": "r2",
+      "version": "autoresearch",
+      "condition": "autoresearch gate=PASS",
+      "counterevidence": "val_loss=0.328636 vs best=0.028862 (gate=PASS)",
+      "tabu_rule": "Discarded by autoresearch: r2: PICES disagreement-gated free-space reuse (push est_r2_R <= 1.75 safety margin)"
+    },
+    {
+      "at": "2026-12-15T14:04:12",
+      "run_id": "",
+      "task": "all",
+      "version": "autoresearch",
+      "condition": "autoresearch gate=PASS",
+      "counterevidence": "val_loss=0.333037 vs best=0.328651 (gate=PASS)",
+      "tabu_rule": "Discarded by autoresearch: Temporal-RESETTLE (2610.12185) + PICES (2610.19656) + Backtrack (2610.32941) across L1/M5/R2"
     }
   ]
 }

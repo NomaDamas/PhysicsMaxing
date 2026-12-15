@@ -1,0 +1,70 @@
+{
+  "task": "l1",
+  "controller": "ralphthon-spec/lanes/l1/v06",
+  "episodes_used": 5,
+  "exceptions": 0,
+  "fallbacks": 0,
+  "good_episodes": 2,
+  "good_fired": 0,
+  "lost_episodes": 3,
+  "lost_fired": 1,
+  "source_counts": {
+    "base": 204,
+    "computed": 1
+  },
+  "event_counts": {
+    "l1_backtrack_hover_return": 1
+  },
+  "mean_call_s": 0.00146,
+  "max_call_s": 0.00399,
+  "per_episode": [
+    {
+      "episode": "ep000",
+      "success": false,
+      "calls": 29,
+      "non_base_calls": 1,
+      "last_phase": "reach_conveyor",
+      "events": [
+        [
+          22,
+          [
+            "l1_backtrack_hover_return"
+          ]
+        ]
+      ]
+    },
+    {
+      "episode": "ep001",
+      "success": false,
+      "calls": 30,
+      "non_base_calls": 0,
+      "last_phase": "grasp_or_lift",
+      "events": []
+    },
+    {
+      "episode": "ep002",
+      "success": true,
+      "calls": 50,
+      "non_base_calls": 0,
+      "last_phase": "post_release_return",
+      "events": []
+    },
+    {
+      "episode": "ep003",
+      "success": false,
+      "calls": 47,
+      "non_base_calls": 0,
+      "last_phase": "reach_conveyor",
+      "events": []
+    },
+    {
+      "episode": "ep004",
+      "success": true,
+      "calls": 49,
+      "non_base_calls": 0,
+      "last_phase": "grasp_or_lift",
+      "events": []
+    }
+  ],
+  "checked_at": 1797311147.628046
+}

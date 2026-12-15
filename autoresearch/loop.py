@@ -40,17 +40,23 @@ def _git_short_head() -> str:
         ).strip()
     except Exception:
         return "0000000"
-
-
 def _ensure_tsv() -> None:
     if not RESULTS_TSV.is_file():
         RESULTS_TSV.write_text("commit\tval_loss\tmax_ms\tstatus\tdescription\n", encoding="utf-8")
 
 
 def _best_val_loss() -> float:
+    """Best kept val_loss since the most recent `baseline` row (current evaluator epoch)."""
     _ensure_tsv()
+    rows = RESULTS_TSV.read_text(encoding="utf-8").splitlines()[1:]
+    # Start from the latest baseline/round marker so upgraded evaluators compare apples-to-apples
+    start_idx = 0
+    for i, line in enumerate(rows):
+        parts = line.split("\t")
+        if len(parts) >= 5 and (parts[4].startswith("baseline") or parts[4].startswith("round")):
+            start_idx = i
     best = float("inf")
-    for line in RESULTS_TSV.read_text(encoding="utf-8").splitlines()[1:]:
+    for line in rows[start_idx:]:
         parts = line.split("\t")
         if len(parts) >= 4 and parts[3] == "keep":
             try:

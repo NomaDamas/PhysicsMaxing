@@ -104,6 +104,13 @@ class EpisodeMemory:
             "left": deque(maxlen=history_len),
             "right": deque(maxlen=history_len),
         }
+        # Temporal-RESETTLE / PICES (arXiv:2610.12185, 2610.19656): tracks overlap disagreement
+        # max|prev_chunk[16:32, arm] - cur_chunk[0:16, arm]| across consecutive OpenWAM calls
+        # with ZERO extra model calls.
+        self.disagreement_hist: dict[str, deque[float]] = {
+            "left": deque(maxlen=history_len),
+            "right": deque(maxlen=history_len),
+        }
 
         # Task-level stateful counters
         self.phase: str = "init"
@@ -206,6 +213,58 @@ class EpisodeMemory:
             return self.start_state.copy() if self.start_state is not None else None
         idx = max(0, len(self.backtrack_buf) - 1 - int(steps_back))
         return self.backtrack_buf[idx].copy()
+
+    def update_chunk_disagreement(
+        self,
+        prev_chunk: np.ndarray | None,
+        cur_chunk: np.ndarray,
+        side: str,
+    ) -> float | None:
+        """Compute Temporal-RESETTLE / PICES overlap disagreement [rad] between consecutive chunks."""
+        if prev_chunk is None or prev_chunk.shape[0] < 32 or cur_chunk.shape[0] < 16:
+            return None
+        idx = IDX_LEFT_ARM if side == "left" else IDX_RIGHT_ARM
+        d = float(np.max(np.abs(prev_chunk[16:32, idx] - cur_chunk[0:16, idx])))
+        self.disagreement_hist[side].append(d)
+        return d
+
+    def last_disagreement(self, side: str) -> float | None:
+        h = self.disagreement_hist[side]
+        return float(h[-1]) if h else None
+
+    def is_low_disagreement(self, side: str, thresh_rad: float = 0.12) -> bool:
+        """PICES confidence gate: True when consecutive chunks agree closely (safe for longer horizon)."""
+        d = self.last_disagreement(side)
+        return d is not None and d < thresh_rad
+
+    def is_persistent_disagreement(self, side: str, thresh_rad: float = 0.32, streak: int = 2) -> bool:
+        """RESETTLE failure gate: True when overlap disagreement exceeds `thresh_rad` for `streak` calls."""
+        h = self.disagreement_hist[side]
+        if len(h) < streak:
+            return False
+        return all(v >= thresh_rad for v in list(h)[-streak:])
+
+    def try_pices_tail_reuse(
+        self,
+        state: np.ndarray,
+        last_chunk: np.ndarray | None,
+        side: str,
+        *,
+        max_arm_err: float = 0.08,
+        max_disagreement: float | None = 0.14,
+    ) -> np.ndarray | None:
+        """PICES + PACT-VLA verified tail reuse: returns (32,62) chunk if tracking & overlap agree."""
+        if last_chunk is None or last_chunk.shape[0] < 32:
+            return None
+        idx = IDX_LEFT_ARM if side == "left" else IDX_RIGHT_ARM
+        if float(np.max(np.abs(state[idx] - last_chunk[15, idx]))) >= max_arm_err:
+            return None
+        if max_disagreement is not None and not self.is_low_disagreement(side, max_disagreement):
+            return None
+        tail = last_chunk[16:32]
+        rows = np.vstack([tail, np.tile(tail[-1:], (16, 1))])
+        self.record_command(rows, from_base=False)
+        return rows
 
     def set_phase(self, new_phase: str) -> None:
         if new_phase != self.phase:

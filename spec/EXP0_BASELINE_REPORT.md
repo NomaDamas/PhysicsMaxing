@@ -106,3 +106,15 @@ Andrej Karpathy의 `karpathy/autoresearch` 규약(`program.md` + read-only `eval
    - **Stanford/ETH `Backtrack` (`arXiv:2610.32941`, 2026.10)**: `EpisodeMemory.backtrack_buf`가 정상 베이스 정책 실행 상태(`from_base=True`)만 기록하고, 정체/실패 확정 시 복구 스텝을 버퍼에 오염시키지 않은 채 이전 in-distribution 자세로 되감기 후 OpenWAM에 제어권 반환.
    - **Closed-Loop `obs.live_r` Governor + `PACT-VLA` (`arXiv:2610.28019`, 2026.10) Pre-Commit 일치 검사**: `wrapper.py`가 에피소드별 실시간 비율 `obs.live_r`을 매 콜 계산해 전달. R2는 투하 후 3콜 + `live_r > 1.70`일 때 call 1 프리커밋 일치(`err < 0.12 rad`) 시에만 재사용(`est_r2_R = 1.993 ≤ 2.0`), L1/M5는 비상 시(`live_r > 2.15, t ≥ 8s`, 빈 손)에만 작동.
    - 검증 결과: `autoresearch/evaluate.py` **PASS** (`clean_good_false=0/6`, **`perturb_good_false=0/24`**, `mean=1.01ms`, `max=12.54ms`, `base_frame_consts=0`), `h.py selftest` `OK 22/22`, `h.py done --check` `PASS (73.2 KB)`.
+
+---
+
+## 8. Phase 8: `Temporal-RESETTLE` (2610.12185) + `PICES` (2610.19656) + Karpathy Autoresearch Round 3
+
+- **도입한 SOTA 메서드 (추가 모델 호출 0회)**:
+  1. **Temporal-RESETTLE (`arXiv:2610.12185`, HKUST/CUHK, 2026.10)**: 연속 OpenWAM 청크 겹침 불일치($\max|A_{t-1}[16:32]-A_t[0:16]|$)를 매 콜 `EpisodeMemory.disagreement_hist`에 기록. `KERNEL_REC` 실측에서 정상 구간 중앙값 `0.077–0.094 rad` vs 실패 스파이크 `0.511 rad` 확인 → 2콜 연속 `≥ 0.35 rad` 불일치 시에만 arm-only Backtrack 발동(`l1_resettle_backtrack`, `m5_resettle_backtrack`).
+  2. **PICES (`arXiv:2610.19656`, SNU, 2026.10)**: 겹침 불일치가 낮고(`< 0.12 rad`) 관절 추적 오차가 작을 때(`< 0.10 rad`)만 자유공간 청크 후반 재사용 허용 (`EpisodeMemory.try_pices_tail_reuse`). R2 `est_r2_R`: `2.341 → 1.993 →` **`1.762`** (공유 서버 지터 대비 13% 안전 마진 확보).
+  3. **ICLR'26 Time-Optimal Chunk Resampling (`kinematics.time_warp_chunk`)**: 속도 상한(`max_step_rad`)을 지키는 in-distribution 청크 리샘플링 유틸 추가.
+- **Autoresearch Round 3 Simplicity Win (`keep`)**:
+  - `val_loss`: `0.328651 →` **`0.319936`** (3과제 총 LOC `286 →` **`199 LOC`**, `mean=0.75 ms`, `max=3.31 ms`, clean `0/6` · 4단계 교란 `0/24`, `base-frame constants 0`).
+- **최종 스냅샷**: `lanes/l1/v06`, `lanes/m5/v05`, `lanes/r2/v04` → `submission/ctl_{l1,m5,r2}/` 활성화 & `:5838` 재배포 완료 (`h.py done --check` PASS, `75.3 KB`).

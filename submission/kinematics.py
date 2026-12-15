@@ -417,6 +417,39 @@ def interpolate_eef_chunk(
         q_prev = q_next
     return chunk
 
+def time_warp_chunk(
+    chunk: np.ndarray,
+    speed_factor: float = 1.25,
+    *,
+    joint_indices: np.ndarray | None = None,
+    max_step_rad: float = 0.14,
+) -> np.ndarray:
+    """ICLR'26 Time-Optimal Action-Chunk Execution (bounded-velocity resampling).
+
+    Accelerates OpenWAM's *own* predicted 32-row chunk along its exact in-distribution
+    manifold by `speed_factor > 1.0`, clamping per-step joint velocity to `max_step_rad`.
+    Never invents new poses or touches fingers unless included in `joint_indices`.
+    """
+    arr = np.asarray(chunk, dtype=np.float64)
+    if speed_factor <= 1.0 + 1e-6 or arr.shape[0] < 4:
+        return arr.copy()
+    h = arr.shape[0]
+    t_src = np.arange(h, dtype=np.float64)
+    t_dst = np.clip(t_src * float(speed_factor), 0.0, float(h - 1))
+    warped = arr.copy()
+    idxs = range(arr.shape[1]) if joint_indices is None else joint_indices
+    for j in idxs:
+        col = np.interp(t_dst, t_src, arr[:, j])
+        # Enforce per-step velocity bound for C1 physical safety
+        for k in range(1, h):
+            step = col[k] - col[k - 1]
+            if step > max_step_rad:
+                col[k] = col[k - 1] + max_step_rad
+            elif step < -max_step_rad:
+                col[k] = col[k - 1] - max_step_rad
+        warped[:, j] = col
+    return warped
+
 
 # --- Stereo & Projection Helpers (KIN.md: look.py) ---
 
