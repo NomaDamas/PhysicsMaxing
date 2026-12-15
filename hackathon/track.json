@@ -1,0 +1,12 @@
+{
+  "id": "ralphthon-2026-12",
+  "model": "openwam",
+  "checkpoint": "ralphthon-openwam",
+  "eval_version": "v1",
+  "cell": "train",
+  "tasks": {
+    "r2": {"tc1_mf3": [0, 5]},
+    "l1": {"train_a": [0, 5]},
+    "m5": {"bolt_m24": [0, 5]}
+  }
+}

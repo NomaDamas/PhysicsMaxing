@@ -1,0 +1,11 @@
+{
+  "format_version": 1,
+  "note": "Dataset revisions consumed by scripts/download_datasets.sh. The top-level repository holds the frozen evaluation conditions (eval/db_conditions/: the rows and the start-state sets beside them), which --eval-conditions installs. multitask names the training release, which --repo-id selects, and the multitask set's path in it. Explicit --revision or DEXBENCH_DATA_REVISION overrides the pin.",
+  "repo_id": "RLWRLD/DexBench-eval",
+  "revision": "516358be29a9baeff57204684f960cadb079b146",
+  "multitask": {
+    "repo_id": "RLWRLD/DexBench-datasets",
+    "revision": "55339ad880a9d658e4841c2650581e6b90c6488d",
+    "path": "multitask"
+  }
+}
