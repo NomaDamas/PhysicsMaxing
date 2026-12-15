@@ -1,0 +1,7 @@
+commit	val_loss	max_ms	status	description
+14183b4	0.200467	82.62	keep	baseline (l1/v03 + m5/v02 + r2/v01)
+14183b4	0.183457	74.81	keep	r2: post-release reuse streak 3 + call-1 verified free-space chunk reuse to eliminate R>2.0 penalty
+14183b4	0.036385	119.55	keep	l1: add missed-grasp dip-retract downstream chase recovery (ep003)
+14183b4	9.999999	96.74	discard	m5: widen stall threshold disp8 0.019 -> 0.030m
+14183b4	0.031674	131.15	keep	m5: simplify try-2 to fast C1 call-0 + 0.08rad lateral offset (cut LOC & 70ms IK spike)
+14183b4	0.028862	7.79	keep	l1: replace 32-step IK loop with single-endpoint checked IK + simplify (cut max_ms 131ms -> <8ms)

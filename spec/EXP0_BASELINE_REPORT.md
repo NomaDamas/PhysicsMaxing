@@ -76,3 +76,20 @@
    - 임계값 `disp8 < 0.019m`로 정상 최솟값(`0.0266m`)과 실패(`0.0090m`) 정중앙 배치 → `G=0`, `mean=1.00 ms`, `base-frame constants 0`.
 3. **컨테이너 영구 큐 (`spec_queue` → `:5838`)**:
    - `l1/v03 → m5/v02 → r2/v01` 핫배포 및 2회 연속 슬롯 여유 확인(polite guard) 적용 완료.
+
+---
+
+## 6. Phase 6: Karpathy Autoresearch 자율 진화 루프 (`autoresearch/`)
+
+Andrej Karpathy의 `karpathy/autoresearch` 규약(`program.md` + read-only `evaluate.py` + `results.tsv` + `keep/discard/crash` + Simplicity Criterion)을 DexBench 하네스에 직접 적용해 5회 연속 자율 실험을 수행했습니다.
+
+| Iter | 대상 | `val_loss` | `max_ms` | 판정 | 변경 내용 및 효과 |
+|:---:|---|:---:|:---:|:---:|---|
+| 0 | baseline | `0.200467` | `82.62` | **keep** | `l1/v03 + m5/v02 + r2/v01` (`lost_caught=3/4`, `est_r2_R=2.109`, `322 LOC`) |
+| 1 | `r2` | `0.183457` | `74.81` | **keep** | 투하 후 청크 재사용 `streak 3` + call 1 자유공간 검증 재사용 → **`est_r2_R = 1.877 ≤ 2.0`** (`r2_rt_penalty = 0`) |
+| 2 | `l1` | `0.036385` | `119.55` | **keep** | `l1_missed_grasp_chase` 추가(`ep003` 빈 손 후퇴 포착) → **`lost_caught = 4/4 (100%)`**, clean `0/6` · shifted-stance `0/12` |
+| 3 | `m5` | `9.999999` | `96.74` | **discard** | `disp8 0.019 → 0.030m` 확장 시 `clean_good_false=1, perturb_good_false=2` → **자동 원복 & Tabu 등록** |
+| 4 | `m5` | `0.031674` | `131.15` | **keep** | Try 2를 고속 C1 `call 0 + 0.08 rad` 보간으로 단순화 (Karpathy Simplicity Win: `-47 LOC`) |
+| 5 | `l1` | **`0.028862`** | **`7.79`** | **keep** | 32스텝 IK 루프를 단일 종단점 Checked IK로 교체 → **`max_ms 131ms → 7.79ms`**, `288 LOC`, `mean 1.15ms` |
+
+- 최종 스냅샷: `lanes/l1/v04`, `lanes/m5/v03`, `lanes/r2/v02` → `submission/ctl_{l1,m5,r2}/` 활성화 & `:5838` 핫배포 완료 (`h.py done --check` PASS, `78.3 KB`, `base-frame constants 0`).

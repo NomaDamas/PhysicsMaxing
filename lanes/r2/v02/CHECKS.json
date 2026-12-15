@@ -1,0 +1,195 @@
+{
+  "task": "r2",
+  "controller": "ralphthon-spec/lanes/r2/v02",
+  "episodes_used": 5,
+  "exceptions": 0,
+  "fallbacks": 0,
+  "good_episodes": 5,
+  "good_fired": 5,
+  "lost_episodes": 0,
+  "lost_fired": 0,
+  "source_counts": {
+    "base": 81,
+    "computed": 20
+  },
+  "event_counts": {
+    "r2_approach_chunk_reuse": 5,
+    "r2_post_release_chunk_reuse": 16
+  },
+  "mean_call_s": 0.00067,
+  "max_call_s": 0.00253,
+  "per_episode": [
+    {
+      "episode": "ep000",
+      "success": true,
+      "calls": 21,
+      "non_base_calls": 4,
+      "last_phase": "post_release_retract",
+      "events": [
+        [
+          1,
+          [
+            "r2_approach_chunk_reuse"
+          ]
+        ],
+        [
+          17,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          18,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          19,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ]
+      ]
+    },
+    {
+      "episode": "ep001",
+      "success": true,
+      "calls": 21,
+      "non_base_calls": 4,
+      "last_phase": "post_release_retract",
+      "events": [
+        [
+          1,
+          [
+            "r2_approach_chunk_reuse"
+          ]
+        ],
+        [
+          16,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          17,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          18,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          20,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ]
+      ]
+    },
+    {
+      "episode": "ep002",
+      "success": true,
+      "calls": 20,
+      "non_base_calls": 4,
+      "last_phase": "post_release_retract",
+      "events": [
+        [
+          1,
+          [
+            "r2_approach_chunk_reuse"
+          ]
+        ],
+        [
+          16,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          17,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          18,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ]
+      ]
+    },
+    {
+      "episode": "ep003",
+      "success": true,
+      "calls": 20,
+      "non_base_calls": 4,
+      "last_phase": "post_release_retract",
+      "events": [
+        [
+          1,
+          [
+            "r2_approach_chunk_reuse"
+          ]
+        ],
+        [
+          17,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          18,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          19,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ]
+      ]
+    },
+    {
+      "episode": "ep004",
+      "success": true,
+      "calls": 19,
+      "non_base_calls": 4,
+      "last_phase": "post_release_retract",
+      "events": [
+        [
+          1,
+          [
+            "r2_approach_chunk_reuse"
+          ]
+        ],
+        [
+          16,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          17,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ],
+        [
+          18,
+          [
+            "r2_post_release_chunk_reuse"
+          ]
+        ]
+      ]
+    }
+  ],
+  "checked_at": 1797308423.538315
+}

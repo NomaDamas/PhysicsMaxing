@@ -41,7 +41,7 @@ class Controller:
         if self._peak_flex >= 0.45 and rel_r[1] < -0.15:
             self._saw_carry = True
 
-        if self._saw_carry and r_flex < 0.16:
+        if self._saw_carry and r_flex < 0.18:
             self._released = True
             self.mem.set_phase("post_release_retract")
         elif self._saw_carry:
@@ -51,18 +51,14 @@ class Controller:
         else:
             self.mem.set_phase("approach_and_grasp")
 
-        # Adaptive chunk reuse ONLY after verified release in basket (never touches reach/grasp/place).
-        # Execute OpenWAM's own predicted second half (rows 16:32) so 0 new motion is invented,
-        # capped at 1 consecutive reuse before re-checking with OpenWAM if episode hasn't ended.
-        if (
-            self._released
-            and self._last_base_chunk is not None
-            and self._reuse_streak < 2
-        ):
+        # Adaptive chunk reuse (CA3C/AnyH):
+        # 1) After verified basket release: reuse OpenWAM's predicted tail up to 3 calls (0 motion invented).
+        # 2) During initial free-space approach (call 1 only, before shelf contact, r_flex < 0.08):
+        #    reuse OpenWAM's predicted tail once if measured state matches expected end of first half.
+        if self._released and self._last_base_chunk is not None and self._reuse_streak < 3:
             self._reuse_streak += 1
             tail = self._last_base_chunk[16:32]
-            pad = np.tile(tail[-1:], (16, 1))
-            rows = np.vstack([tail, pad])
+            rows = np.vstack([tail, np.tile(tail[-1:], (16, 1))])
             self._last_base_chunk = rows
             self.mem.record_command(rows)
             return rows, {
@@ -70,6 +66,24 @@ class Controller:
                 "phase": self.mem.phase,
                 "events": ["r2_post_release_chunk_reuse"],
                 "note": {"r_flex": round(r_flex, 3), "streak": self._reuse_streak},
+            }
+
+        if (
+            obs.n == 1
+            and not self._saw_carry
+            and r_flex < 0.08
+            and self._last_base_chunk is not None
+            and float(np.max(np.abs(obs.state[7:14] - self._last_base_chunk[15, 7:14]))) < 0.12
+        ):
+            tail = self._last_base_chunk[16:32]
+            rows = np.vstack([tail, np.tile(tail[-1:], (16, 1))])
+            self._last_base_chunk = None
+            self.mem.record_command(rows)
+            return rows, {
+                "source": "computed",
+                "phase": "approach_chunk_reuse",
+                "events": ["r2_approach_chunk_reuse"],
+                "note": {"r_flex": round(r_flex, 3)},
             }
 
         self._reuse_streak = 0

@@ -1,5 +1,42 @@
 {
-  "proven_rules": [],
+  "proven_rules": [
+    {
+      "at": "2026-12-15T13:17:22",
+      "run_id": "",
+      "task": "r2",
+      "version": "autoresearch",
+      "condition": "evaluate.py PASS (clean+perturbed G=0, est_r2_R=1.877)",
+      "gain": "val_loss 0.200467 -> 0.183457 (-0.017010)",
+      "rule": "r2: post-release reuse streak 3 + call-1 verified free-space chunk reuse to eliminate R>2.0 penalty"
+    },
+    {
+      "at": "2026-12-15T13:18:03",
+      "run_id": "",
+      "task": "l1",
+      "version": "autoresearch",
+      "condition": "evaluate.py PASS (clean+perturbed G=0, est_r2_R=1.877)",
+      "gain": "val_loss 0.183457 -> 0.036385 (-0.147072)",
+      "rule": "l1: add missed-grasp dip-retract downstream chase recovery (ep003)"
+    },
+    {
+      "at": "2026-12-15T13:19:14",
+      "run_id": "",
+      "task": "m5",
+      "version": "autoresearch",
+      "condition": "evaluate.py PASS (clean+perturbed G=0, est_r2_R=1.877)",
+      "gain": "val_loss 0.036385 -> 0.031674 (-0.004711)",
+      "rule": "m5: simplify try-2 to fast C1 call-0 + 0.08rad lateral offset (cut LOC & 70ms IK spike)"
+    },
+    {
+      "at": "2026-12-15T13:19:58",
+      "run_id": "",
+      "task": "l1",
+      "version": "autoresearch",
+      "condition": "evaluate.py PASS (clean+perturbed G=0, est_r2_R=1.877)",
+      "gain": "val_loss 0.031674 -> 0.028862 (-0.002812)",
+      "rule": "l1: replace 32-step IK loop with single-endpoint checked IK + simplify (cut max_ms 131ms -> <8ms)"
+    }
+  ],
   "tabu_rules": [
     {
       "at": "2026-12-15T11:41:52",
@@ -45,6 +82,15 @@
       "condition": "aggressive wrapper overrides on M5 moving kit box",
       "counterevidence": "exp0 base=4/5 (prog 0.800) vs exp1=3/5 (0.733), exp2=2/5 (0.600), exp3=2/5 (0.533), exp4=1/5 (0.333)",
       "tabu_rule": "M5 is adopt-only (0.800 base); never alter healthy pickups/placements—only fire micro-retract on strict disp8<0.022m stall (G=0)"
+    },
+    {
+      "at": "2026-12-15T13:18:40",
+      "run_id": "",
+      "task": "m5",
+      "version": "autoresearch",
+      "condition": "autoresearch gate=FAIL (clean_good_false=1, perturb_good_false=2)",
+      "counterevidence": "val_loss=9.999999 vs best=0.036385 (gate=FAIL (clean_good_false=1, perturb_good_false=2))",
+      "tabu_rule": "Discarded by autoresearch: m5: widen stall threshold disp8 0.019 -> 0.030m"
     }
   ]
 }
