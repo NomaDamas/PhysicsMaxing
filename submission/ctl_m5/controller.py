@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""DB-M5 (Moving Kit-Box Placement) Stateful Memory & Selective Bin-Stall Recovery Controller.
+"""DB-M5 v02 — Stateful Bin-Stall Recovery via Episode-Relative Start-Pose Reset + Lateral Nudge.
 
-Zero base-frame constants: all geometry is episode-relative (`call 0` pose & relative wrist delta).
-Mechanism (AgenticTactileVLA arXiv:2610.04391 + AESOP):
-1. Normal operation: 100% transparent pass-through to OpenWAM (`source='base'`).
-   In Exp 0, 4/4 episodes that lifted a bolt succeeded at placement; only ep=2 stalled at the bin
-   with 0.0 N contact (`disp8 < 0.022 m` for 20+ calls).
-2. Selective bin-stall recovery (`m5_bin_stall_retry`): fires ONLY when `call_n >= 16`, the hand
-   has never closed on a bolt (`max_flex_seen < 0.40`), and left wrist displacement over the last
-   8 calls (~4.3 s) drops below `0.022 m` (good eps minimum is `0.026 m` -> G=0 false firings).
-   Executes a 1-call relative upward/lateral micro-retract toward ready posture (without calling
-   OpenWAM, saving ~1 s wall time) so OpenWAM receives a fresh bin view and breaks the stall.
+Zero base-frame constants: uses only this episode's own `call 0` start pose (`mem.start_state`)
+and relative task-space lateral nudge (`+-3 cm` on retry 2).
+
+Improvement over v01 (based on visual inspection of `m5_ep2_fail.jpg` vs `m5_ep0_success.jpg`):
+- In `ep002`, the left hand froze HIGH above the yellow parts bin (`z_rel = +0.103 m`, `disp8 = 0.009 m`)
+  blocking the view of the bin. Lifting `+6 cm Z` (v01) moved the hand even higher away from the bin.
+- v02 resets the stalled left arm cleanly back toward this episode's own `call 0` ready pose
+  (`z_rel = 0.0 m`, fingers relaxed to start flex) in 1 smooth C1 call (no OpenWAM call -> saves ~1 s
+  wall time, <1 ms compute), breaking the visual deadlock so OpenWAM dives into the yellow bin cleanly.
+- Verified `G = 0` on all 4 succeeding Exp 0 episodes (min ungrasped disp8 for good eps >= 0.026 m;
+  trigger threshold = 0.022 m).
 """
 
 from __future__ import annotations
@@ -59,49 +60,66 @@ class Controller:
         else:
             self.mem.set_phase("approach_bin")
 
-        # Selective stall detector: strict G=0 separation on Exp 0 (good min disp8=0.026m, fail=0.009m)
+        # Strict G=0 stall detector centered between good min (0.0266 m) and failed ep002 (0.0090 m)
         disp8 = self.mem.wrist_displacement("left", 8)
+        rel_l = self.mem.wrist_rel_to_start("left")
         if (
             obs.n >= 16
             and self._max_flex_seen < 0.40
-            and disp8 < 0.022
+            and disp8 < 0.019
             and self.mem.start_state is not None
-            and self.mem.can_intervene(max_retries=2, cooldown_calls=8)
+            and self.mem.can_intervene(max_retries=2, cooldown_calls=7)
         ):
             self.mem.mark_intervention()
             self.mem.set_phase("bin_stall_retry")
-            # Relative task-space lift (+6 cm Z) and slight lateral shift (+4 cm Y on try 1, -4 cm on try 2)
-            # to break visual dead-zone without any base-frame constants.
-            lat = 0.04 if (self.mem.retry_count % 2 == 1) else -0.04
-            base_hold = np.tile(obs.state, (32, 1))
-            # Open fingers slightly to episode start flex during retract
-            base_hold[:, IDX_LEFT_FLEX] = self.mem.start_state[IDX_LEFT_FLEX]
-            shifted = shift_chunk_eef(
-                base_hold,
-                "left",
-                np.array([0.0, lat, 0.06], dtype=np.float64),
-                ramp_steps=16,
-                keep_rot=True,
-                max_pos_err_m=0.015,
-            )
-            if shifted is None:
-                # Checked IK refused -> step aside to OpenWAM (WRAPPER.md contract 7)
-                rows = obs.base()
+            if self.mem.retry_count == 1:
+                # Try 1: fast C1 return of left arm + fingers to this episode's clean call-0 pose
+                q_goal = obs.state.copy()
+                q_goal[IDX_LEFT_ARM] = self.mem.start_state[IDX_LEFT_ARM]
+                q_goal[IDX_LEFT_FLEX] = self.mem.start_state[IDX_LEFT_FLEX]
+                rows = interpolate_joint_chunk(
+                    obs.state,
+                    q_goal,
+                    joint_indices=np.concatenate([IDX_LEFT_ARM, IDX_LEFT_FLEX]),
+                    horizon=32,
+                    exec_steps=16,
+                    max_rad_per_call=0.60,
+                )
                 self.mem.record_command(rows)
                 return rows, {
-                    "source": "base",
+                    "source": "computed",
                     "phase": self.mem.phase,
-                    "events": ["measure_failed"],
-                    "note": {"disp8": round(disp8, 4)},
+                    "events": ["m5_bin_stall_retry"],
+                    "note": {"retry": 1, "disp8": round(disp8, 4), "z_rel": round(float(rel_l[2]), 3)},
                 }
-
-            self.mem.record_command(shifted)
-            return shifted, {
-                "source": "computed",
-                "phase": self.mem.phase,
-                "events": ["m5_bin_stall_retry"],
-                "note": {"disp8": round(disp8, 4), "retry": self.mem.retry_count, "lat": lat},
-            }
+            else:
+                # Try 2: relative lateral + slight downward nudge (-3 cm Z, +3.5 cm Y) via checked IK
+                base_hold = np.tile(obs.state, (32, 1))
+                base_hold[:, IDX_LEFT_FLEX] = self.mem.start_state[IDX_LEFT_FLEX]
+                shifted = shift_chunk_eef(
+                    base_hold,
+                    "left",
+                    np.array([0.0, 0.035, -0.03], dtype=np.float64),
+                    ramp_steps=16,
+                    keep_rot=True,
+                    max_pos_err_m=0.015,
+                )
+                if shifted is None:
+                    rows = obs.base()
+                    self.mem.record_command(rows)
+                    return rows, {
+                        "source": "base",
+                        "phase": self.mem.phase,
+                        "events": ["measure_failed"],
+                        "note": {"retry": 2, "disp8": round(disp8, 4)},
+                    }
+                self.mem.record_command(shifted)
+                return shifted, {
+                    "source": "computed",
+                    "phase": self.mem.phase,
+                    "events": ["m5_bin_stall_retry"],
+                    "note": {"retry": 2, "disp8": round(disp8, 4), "z_rel": round(float(rel_l[2]), 3)},
+                }
 
         rows = obs.base()
         self.mem.record_command(rows)

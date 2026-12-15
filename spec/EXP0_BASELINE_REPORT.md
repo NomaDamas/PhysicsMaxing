@@ -61,3 +61,18 @@
   python3 harness/run_live_ab.py m5 --version v01 --port 5838
   python3 harness/run_live_ab.py r2 --version v01 --port 5838
   ```
+
+---
+
+## 5. Phase 5: 영상·HDF5 심층 해부 기반 개선 (`l1/v03`, `m5/v02`)
+
+1. **L1 `v03` (`lanes/l1/v03/controller.py` → `submission/ctl_l1/`) — 실패 판 커버리지 `1/3 → 2/3` (`G=0` 유지)**
+   - `ep1` 영상·HDF5 정밀 해부 결과: OpenWAM이 2번째 검정 봉투를 완벽히 집어 들었는데(`c=26`, `flex=0.609`), **컨베이어 위(`y_rel=+0.22m`)에서 갑자기 손가락을 펼쳐(`cmd 0.60→0.21`) 봉투를 떨어뜨림** (모든 정상 토트 투하는 `y_rel ≤ -0.23m`에서 발생 → 28 cm 이상의 안전한 분리 여유).
+   - 추가된 `l1_prevent_conveyor_drop`: `l_flex > 0.45`이고 컨베이어 측(`y_rel > +0.05m`)에서 조기 열림(`cmd_flex_end < 0.35`)이 나올 때, **팔 궤적은 건드리지 않고 OpenWAM 본인의 직전 닫힘 손가락 명령만** 최대 2콜 유지(`WRAPPER.md §C` 준수).
+   - 오프라인 게이트: `exceptions=0, fallbacks=0`, **정상 판 오발화 `0/2` (`G=0`)**, 실패 판 **`2/3` 정밀 포착** (`ep000` c=22 `l1_high_hover_return` + `ep001` c=27 `l1_prevent_conveyor_drop`), `mean=2.11 ms`, `base-frame constants 0`.
+2. **M5 `v02` (`lanes/m5/v02/controller.py` → `submission/ctl_m5/`) — 시각 교착 해소 방향 교정**
+   - `ep2` 영상 확인: 손이 노란 부품함 위(`z_rel=+0.107m`)에 이미 높게 떠서 시야를 가린 채 얼어붙음.
+   - `v01`의 `+6cm Z` 상승 대신 **1차 시도에서 이번 판 `call 0` 시작 자세로 깔끔하게 C1 복귀**(시야 확보 + OpenWAM 1콜 절감), 미해소 시 2차 시도에서 상대 측면/하향 미세 이동(`+3.5cm Y, -3cm Z`).
+   - 임계값 `disp8 < 0.019m`로 정상 최솟값(`0.0266m`)과 실패(`0.0090m`) 정중앙 배치 → `G=0`, `mean=1.00 ms`, `base-frame constants 0`.
+3. **컨테이너 영구 큐 (`spec_queue` → `:5838`)**:
+   - `l1/v03 → m5/v02 → r2/v01` 핫배포 및 2회 연속 슬롯 여유 확인(polite guard) 적용 완료.
